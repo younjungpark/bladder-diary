@@ -1,12 +1,14 @@
 package com.bladderdiary.app.core
 
 import android.content.Context
+import android.util.Log
 import com.bladderdiary.app.data.backup.AndroidBackupDekStore
 import com.bladderdiary.app.data.backup.BackupDekStore
 import com.bladderdiary.app.data.backup.BackupEngine
 import com.bladderdiary.app.data.backup.BackupPreferenceStore
 import com.bladderdiary.app.data.backup.BackupRepositoryImpl
 import com.bladderdiary.app.data.backup.RoomBackupLocalDataSource
+import com.bladderdiary.app.data.diagnostics.DiagnosticLogStore
 import com.bladderdiary.app.data.drive.AndroidDriveAuthorizationClient
 import com.bladderdiary.app.data.drive.DriveAuthorizationClient
 import com.bladderdiary.app.data.drive.KtorDriveBackupFileClient
@@ -40,6 +42,7 @@ import com.bladderdiary.app.worker.BackupScheduler
 import com.bladderdiary.app.worker.SyncScheduler
 
 object AppGraph {
+    private lateinit var appContext: Context
     private lateinit var db: AppDatabase
     private lateinit var sessionStore: SessionStore
     private lateinit var pinStore: PinStore
@@ -52,6 +55,8 @@ object AppGraph {
     private lateinit var backupDekStore: BackupDekStore
     private lateinit var backupPreferenceStore: BackupPreferenceStore
 
+    lateinit var diagnosticLogStore: DiagnosticLogStore
+        private set
     lateinit var authRepository: AuthRepository
         private set
     lateinit var voidingRepository: VoidingRepository
@@ -66,8 +71,16 @@ object AppGraph {
         private set
     lateinit var backupRepository: BackupRepository
         private set
-    lateinit var driveAuthorizationClient: DriveAuthorizationClient
-        private set
+    private var driveAuthorizationClientInstance: DriveAuthorizationClient? = null
+    val driveAuthorizationClient: DriveAuthorizationClient
+        get() = driveAuthorizationClientInstance ?: AndroidDriveAuthorizationClient(
+            context = appContext,
+            diagnosticLog = ::appendDriveDiagnosticLog
+        )
+            .also {
+                logDrive("Google Drive authorization client created lazily")
+                driveAuthorizationClientInstance = it
+            }
     lateinit var cloudDataNoticeStore: CloudDataNoticeStore
         private set
 
@@ -86,7 +99,14 @@ object AppGraph {
     lateinit var updateVoidingEventUseCase: UpdateVoidingEventUseCase
         private set
 
-    fun init(context: Context) {
+    fun init(
+        context: Context,
+        diagnosticLogStore: DiagnosticLogStore = DiagnosticLogStore(context.applicationContext)
+    ) {
+        appContext = context.applicationContext
+        this.diagnosticLogStore = diagnosticLogStore
+        driveAuthorizationClientInstance = null
+        logStartup("AppGraph init start")
         db = AppDatabase.create(context)
         sessionStore = SessionStore(context)
         pinStore = PinStore(context)
@@ -100,7 +120,6 @@ object AppGraph {
         cloudSyncPreferenceStore = CloudSyncPreferenceStore(context.applicationContext)
         backupDekStore = AndroidBackupDekStore(context.applicationContext)
         backupPreferenceStore = BackupPreferenceStore(context.applicationContext)
-        driveAuthorizationClient = AndroidDriveAuthorizationClient(context.applicationContext)
         backupEngine = BackupEngine(
             localDataSource = RoomBackupLocalDataSource(db),
             backupDekStore = backupDekStore,
@@ -131,7 +150,9 @@ object AppGraph {
             backupEngine = backupEngine,
             preferenceStore = backupPreferenceStore,
             scheduler = backupScheduler,
-            driveAuthorizationClient = driveAuthorizationClient
+            driveAuthorizationClientProvider = { driveAuthorizationClient },
+            logInfo = ::logBackupRepositoryInfo,
+            logWarning = ::logBackupRepositoryWarning
         )
         voidingRepository = VoidingRepositoryImpl(
             db = db,
@@ -154,9 +175,50 @@ object AppGraph {
         deleteVoidingEventUseCase = DeleteVoidingEventUseCase(voidingRepository)
         syncEventsUseCase = SyncEventsUseCase(voidingRepository)
         updateVoidingEventUseCase = UpdateVoidingEventUseCase(voidingRepository)
+        logStartup("AppGraph init complete; Drive authorization client remains lazy")
     }
 
     fun requestSync() {
         syncScheduler.request()
     }
+
+    fun appendDiagnosticLog(tag: String, message: String, error: Throwable? = null) {
+        if (::diagnosticLogStore.isInitialized) {
+            diagnosticLogStore.append(tag, message, error)
+        } else {
+            Log.w(STARTUP_TAG, "Diagnostic log store is not initialized for tag=$tag")
+        }
+    }
+
+    private fun logStartup(message: String) {
+        Log.i(STARTUP_TAG, message)
+        appendDiagnosticLog(STARTUP_TAG, message)
+    }
+
+    private fun logDrive(message: String) {
+        Log.i(DRIVE_TAG, message)
+        appendDiagnosticLog(DRIVE_TAG, message)
+    }
+
+    private fun appendDriveDiagnosticLog(message: String, error: Throwable?) {
+        appendDiagnosticLog(DRIVE_TAG, message, error)
+    }
+
+    private fun logBackupRepositoryInfo(message: String) {
+        Log.i(BACKUP_REPOSITORY_TAG, message)
+        appendDiagnosticLog(BACKUP_REPOSITORY_TAG, message)
+    }
+
+    private fun logBackupRepositoryWarning(message: String, error: Throwable?) {
+        if (error == null) {
+            Log.w(BACKUP_REPOSITORY_TAG, message)
+        } else {
+            Log.w(BACKUP_REPOSITORY_TAG, message, error)
+        }
+        appendDiagnosticLog(BACKUP_REPOSITORY_TAG, message, error)
+    }
+
+    private const val STARTUP_TAG = "BladderDiaryStartup"
+    private const val DRIVE_TAG = "DriveAuthorization"
+    private const val BACKUP_REPOSITORY_TAG = "BackupRepository"
 }

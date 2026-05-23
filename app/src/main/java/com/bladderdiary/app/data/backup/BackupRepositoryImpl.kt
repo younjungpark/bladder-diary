@@ -1,5 +1,6 @@
 package com.bladderdiary.app.data.backup
 
+import android.util.Log
 import com.bladderdiary.app.data.drive.DriveAuthorizationClient
 import com.bladderdiary.app.data.drive.DriveAuthorizationResult
 import com.bladderdiary.app.domain.model.AuthRepository
@@ -24,10 +25,18 @@ import java.util.UUID
 class BackupRepositoryImpl(
     private val authRepository: AuthRepository,
     private val backupEngine: BackupEngine,
-    private val preferenceStore: BackupPreferenceStore,
+    private val preferenceStore: BackupPreferenceDataSource,
     private val scheduler: BackupWorkScheduler,
-    private val driveAuthorizationClient: DriveAuthorizationClient,
-    private val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() }
+    private val driveAuthorizationClientProvider: () -> DriveAuthorizationClient,
+    private val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() },
+    private val logInfo: (String) -> Unit = { message -> Log.i(TAG, message) },
+    private val logWarning: (String, Throwable?) -> Unit = { message, error ->
+        if (error == null) {
+            Log.w(TAG, message)
+        } else {
+            Log.w(TAG, message, error)
+        }
+    }
 ) : BackupRepository {
     private val activeBackupCount = MutableStateFlow(0)
     private val restoreMutex = Mutex()
@@ -156,16 +165,22 @@ class BackupRepositoryImpl(
 
     override suspend fun runAutomaticBackup(): Result<Unit> = withBackupInProgress {
         val session =
-            authRepository.getSession() ?: return@withBackupInProgress Result.success(Unit)
+            authRepository.getSession() ?: return@withBackupInProgress Result.success(Unit).also {
+                logInfo("Automatic backup skipped: no active session")
+            }
         val settings = preferenceStore.read(session.userId)
         if (!settings.isAutoBackupEnabled) {
-            return@withBackupInProgress Result.success(Unit)
+            return@withBackupInProgress Result.success(Unit).also {
+                logInfo("Automatic backup skipped: disabled")
+            }
         }
-        val authResult = driveAuthorizationClient.authorizeDriveAppData()
+        logInfo("Automatic backup requesting Drive authorization")
+        val authResult = driveAuthorizationClientProvider().authorizeDriveAppData()
         val accessToken = when (authResult) {
             is DriveAuthorizationResult.Authorized -> authResult.token.accessToken
 
             is DriveAuthorizationResult.RequiresUserResolution -> {
+                logWarning("Automatic backup requires user Drive authorization resolution", null)
                 return@withBackupInProgress recordAutomaticFailure(
                     userId = session.userId,
                     error = BackupPermissionException("Google Drive 권한을 다시 확인해 주세요.")
@@ -173,6 +188,7 @@ class BackupRepositoryImpl(
             }
 
             DriveAuthorizationResult.Denied -> {
+                logWarning("Automatic backup Drive authorization denied", null)
                 return@withBackupInProgress recordAutomaticFailure(
                     userId = session.userId,
                     error = BackupPermissionException("Google Drive 권한이 거부되었습니다.")
@@ -180,6 +196,10 @@ class BackupRepositoryImpl(
             }
 
             is DriveAuthorizationResult.Unavailable -> {
+                logWarning(
+                    "Automatic backup Drive authorization unavailable: ${authResult.reason}",
+                    null
+                )
                 return@withBackupInProgress recordAutomaticFailure(
                     userId = session.userId,
                     error = BackupPermissionException(authResult.reason)
@@ -191,6 +211,7 @@ class BackupRepositoryImpl(
             userId = session.userId
         ).map { Unit }
         recordBackupResult(session.userId, result)
+        logInfo("Automatic backup finished success=${result.isSuccess}")
         result
     }
 
@@ -256,4 +277,8 @@ class BackupRepositoryImpl(
         val preview: BackupRestorePreview,
         val decryption: BackupEnvelopeDecryption
     )
+
+    private companion object {
+        private const val TAG = "BackupRepository"
+    }
 }

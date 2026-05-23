@@ -19,27 +19,42 @@ private val Context.backupPreferenceDataStore by preferencesDataStore(
     name = "backup_preference_store"
 )
 
-class BackupPreferenceStore(private val context: Context) {
-    fun observe(userId: String): Flow<BackupSettingsState> = context.backupPreferenceDataStore.data
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
-            }
-        }
-        .map { prefs -> prefs.toBackupSettingsState(userId) }
+interface BackupPreferenceDataSource {
+    fun observe(userId: String): Flow<BackupSettingsState>
 
-    suspend fun read(userId: String): BackupSettingsState =
+    suspend fun read(userId: String): BackupSettingsState
+
+    suspend fun setAutoBackupEnabled(userId: String, isEnabled: Boolean)
+
+    suspend fun markBackupSuccess(userId: String, completedAtEpochMs: Long)
+
+    suspend fun markBackupFailure(userId: String, failedAtEpochMs: Long, message: String?)
+
+    suspend fun clearUser(userId: String)
+}
+
+class BackupPreferenceStore(private val context: Context) : BackupPreferenceDataSource {
+    override fun observe(userId: String): Flow<BackupSettingsState> =
+        context.backupPreferenceDataStore.data
+            .catch { exception ->
+                if (exception is IOException) {
+                    emit(emptyPreferences())
+                } else {
+                    throw exception
+                }
+            }
+            .map { prefs -> prefs.toBackupSettingsState(userId) }
+
+    override suspend fun read(userId: String): BackupSettingsState =
         context.backupPreferenceDataStore.data.first().toBackupSettingsState(userId)
 
-    suspend fun setAutoBackupEnabled(userId: String, isEnabled: Boolean) {
+    override suspend fun setAutoBackupEnabled(userId: String, isEnabled: Boolean) {
         context.backupPreferenceDataStore.edit { prefs ->
             prefs[autoEnabledKey(userId)] = isEnabled
         }
     }
 
-    suspend fun markBackupSuccess(userId: String, completedAtEpochMs: Long) {
+    override suspend fun markBackupSuccess(userId: String, completedAtEpochMs: Long) {
         context.backupPreferenceDataStore.edit { prefs ->
             prefs[connectedKey(userId)] = true
             prefs[lastSuccessKey(userId)] = completedAtEpochMs
@@ -48,14 +63,18 @@ class BackupPreferenceStore(private val context: Context) {
         }
     }
 
-    suspend fun markBackupFailure(userId: String, failedAtEpochMs: Long, message: String?) {
+    override suspend fun markBackupFailure(
+        userId: String,
+        failedAtEpochMs: Long,
+        message: String?
+    ) {
         context.backupPreferenceDataStore.edit { prefs ->
             prefs[lastFailureKey(userId)] = failedAtEpochMs
             prefs[lastErrorKey(userId)] = message?.take(MAX_ERROR_LENGTH).orEmpty()
         }
     }
 
-    suspend fun clearUser(userId: String) {
+    override suspend fun clearUser(userId: String) {
         context.backupPreferenceDataStore.edit { prefs ->
             prefs.remove(connectedKey(userId))
             prefs.remove(autoEnabledKey(userId))

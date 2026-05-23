@@ -53,7 +53,8 @@ fun MainScreen(
     e2eeNoticeMessage: String?,
     isDeletingAccount: Boolean,
     accountDeletionErrorMessage: String?,
-    driveAuthorizationClient: DriveAuthorizationClient,
+    driveAuthorizationClientProvider: () -> DriveAuthorizationClient,
+    diagnosticLogProvider: suspend () -> String,
     onShowCalendar: () -> Unit,
     onTogglePin: () -> Unit,
     onOpenE2eeSettings: () -> Unit,
@@ -99,6 +100,7 @@ fun MainScreen(
     var pendingDriveResolution by remember { mutableStateOf<PendingIntent?>(null) }
     var pendingManualBackupContent by remember { mutableStateOf<String?>(null) }
     var pendingManualImportContent by remember { mutableStateOf<String?>(null) }
+    var pendingDiagnosticLogContent by remember { mutableStateOf<String?>(null) }
 
     fun handleAuthorizedDriveAction(action: PendingDriveAction, accessToken: String) {
         Log.d(BACKUP_UI_TAG, "Drive authorization token received for action=$action")
@@ -168,7 +170,9 @@ fun MainScreen(
         if (action == null) return@rememberLauncherForActivityResult
         handleDriveAuthorizationResult(
             action = action,
-            result = driveAuthorizationClient.parseAuthorizationResult(activityResult.data)
+            result = driveAuthorizationClientProvider().parseAuthorizationResult(
+                activityResult.data
+            )
         )
     }
 
@@ -181,6 +185,8 @@ fun MainScreen(
 
     fun requestDriveAuthorization(action: PendingDriveAction) {
         coroutineScope.launch {
+            Log.i(BACKUP_UI_TAG, "Requesting Drive authorization for action=$action")
+            val driveAuthorizationClient = driveAuthorizationClientProvider()
             when (val result = driveAuthorizationClient.authorizeDriveAppData()) {
                 is DriveAuthorizationResult.Authorized -> {
                     handleAuthorizedDriveAction(action, result.token.accessToken)
@@ -250,6 +256,48 @@ fun MainScreen(
                     content.exceptionOrNull()?.message ?: "백업 파일을 읽을 수 없습니다."
                 )
             }
+        }
+    }
+
+    val diagnosticLogCreateLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri ->
+        val content = pendingDiagnosticLogContent
+        pendingDiagnosticLogContent = null
+        if (uri == null || content == null) {
+            coroutineScope.launch {
+                snackbarHostState.showSnackbar("진단 로그 저장을 취소했습니다.")
+            }
+            return@rememberLauncherForActivityResult
+        }
+
+        val saved = runCatching {
+            context.contentResolver.openOutputStream(uri)?.writer(Charsets.UTF_8)?.use { writer ->
+                writer.write(content)
+            } ?: error("파일을 열 수 없습니다.")
+        }
+        coroutineScope.launch {
+            snackbarHostState.showSnackbar(
+                if (saved.isSuccess) {
+                    "진단 로그를 저장했습니다."
+                } else {
+                    saved.exceptionOrNull()?.message ?: "진단 로그를 저장하지 못했습니다."
+                }
+            )
+        }
+    }
+
+    fun exportDiagnosticLog() {
+        coroutineScope.launch {
+            val content = runCatching { diagnosticLogProvider() }
+            if (content.isFailure) {
+                snackbarHostState.showSnackbar(
+                    content.exceptionOrNull()?.message ?: "진단 로그를 읽지 못했습니다."
+                )
+                return@launch
+            }
+            pendingDiagnosticLogContent = content.getOrThrow()
+            diagnosticLogCreateLauncher.launch("bladder-diary-diagnostics.txt")
         }
     }
 
@@ -401,6 +449,10 @@ fun MainScreen(
                     onOpenBackupRestore = {
                         menuExpanded = false
                         showBackupRestoreDialog = true
+                    },
+                    onExportDiagnosticLog = {
+                        menuExpanded = false
+                        exportDiagnosticLog()
                     },
                     isExportingPdf = state.isExportingPdf,
                     isDeletingAccount = isDeletingAccount,

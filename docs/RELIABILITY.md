@@ -50,3 +50,18 @@
 - 병합 복원은 같은 `localId`에서 `updatedAtEpochMs`가 더 최신인 백업 기록만 반영하고, 더 최신인 로컬 기록은 유지한다. 방금 삭제한 기록처럼 로컬 tombstone이 백업 기록보다 최신이면 병합에서는 되살리지 않으므로, 백업 시점으로 되돌리는 복구 테스트에는 `백업으로 교체`를 사용한다.
 - 교체 복원은 현재 사용자 로컬 기록을 백업 스냅샷으로 바꾸며, 복원된 기록은 `SYNCED` 상태의 로컬 데이터로 취급한다.
 - 수동 `.bdbackup` 내보내기/가져오기는 Drive가 없거나 권한을 거부한 환경에서 같은 envelope와 같은 복원 정책을 사용하는 fallback이다.
+
+## Google Play 시작 오류 진단 메모
+
+- 앱 시작 시 Google Play 활성화/최신 버전 오류가 다시 보이면 `BladderDiaryStartup`, `DriveAuthorization`, `BackupWorker`, `BackupRepository` 태그를 우선 확인한다.
+- 앱은 시작, Google Drive 권한 클라이언트 생성/요청, 자동 백업 흐름의 breadcrumb를 내부 진단 로그 파일에도 남긴다. PC 연결 없이 재현된 경우 앱이 다시 열릴 때 설정 메뉴의 `진단 로그 내보내기`로 파일을 저장해 대조한다.
+- 진단 로그에는 건강 기록 본문, 백업 비밀번호, Google access token 같은 민감값을 기록하지 않는다.
+- `BladderDiaryStartup` 로그가 전혀 남지 않았다면 앱 프로세스가 뜨기 전에 Google Play 또는 설치 출처 검증 레이어에서 막힌 것으로 본다.
+- Google Play 오류 다이얼로그가 앱 프로세스 시작 전에 표시되면 앱이 해당 순간의 새 진단 로그를 쓸 수 없다. 이 경우 마지막 정상 시작 이후 `BladderDiaryStartup` 항목이 추가되지 않은 점과 오류 화면 스크린샷, Android 버그 리포트를 함께 증거로 본다.
+- `DriveAuthorization` 로그가 앱 시작 직후가 아니라 백업/복원 사용자 동작 또는 자동 백업 worker 뒤에만 남아야 정상이다.
+- 재현 시 아래 명령으로 전체 로그를 저장한 뒤 관련 태그를 대조한다.
+
+```powershell
+& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" logcat -c
+& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" logcat -v time > bladder-diary-google-play-startup.log
+```

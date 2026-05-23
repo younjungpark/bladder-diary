@@ -13,10 +13,22 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-class AndroidDriveAuthorizationClient(context: Context) : DriveAuthorizationClient {
-    private val authorizationClient = Identity.getAuthorizationClient(context.applicationContext)
+class AndroidDriveAuthorizationClient(
+    context: Context,
+    private val diagnosticLog: (String, Throwable?) -> Unit = { _, _ -> }
+) : DriveAuthorizationClient {
+    private val appContext = context.applicationContext
+    private val authorizationClient by lazy {
+        logInfo("Identity authorization client initialized")
+        Identity.getAuthorizationClient(appContext)
+    }
+
+    init {
+        logInfo("Drive authorization wrapper created")
+    }
 
     override suspend fun authorizeDriveAppData(): DriveAuthorizationResult = runCatching {
+        logInfo("Requesting Drive appData authorization")
         authorizationClient.authorize(appDataAuthorizationRequest()).awaitTask()
     }.fold(
         onSuccess = ::toDriveAuthorizationResult,
@@ -25,6 +37,7 @@ class AndroidDriveAuthorizationClient(context: Context) : DriveAuthorizationClie
 
     override fun parseAuthorizationResult(data: Intent?): DriveAuthorizationResult {
         if (data == null) return DriveAuthorizationResult.Denied
+        logInfo("Parsing Drive authorization resolution result")
         return runCatching {
             authorizationClient.getAuthorizationResultFromIntent(data)
         }.fold(
@@ -37,8 +50,7 @@ class AndroidDriveAuthorizationClient(context: Context) : DriveAuthorizationClie
 
     private fun toDriveAuthorizationResult(result: AuthorizationResult): DriveAuthorizationResult {
         val accessToken = result.accessToken
-        Log.d(
-            TAG,
+        logDebug(
             "AuthorizationResult hasToken=${!accessToken.isNullOrBlank()} " +
                 "hasResolution=${result.hasResolution()}"
         )
@@ -60,7 +72,7 @@ class AndroidDriveAuthorizationClient(context: Context) : DriveAuthorizationClie
     }
 
     private fun Throwable.toDriveAuthorizationFailure(): DriveAuthorizationResult {
-        Log.d(TAG, "Authorization failed: $message", this)
+        logDebug("Authorization failed: $message", this)
         if (this is ApiException) {
             if (statusCode == USER_DENIED_STATUS_CODE) {
                 return DriveAuthorizationResult.Denied
@@ -81,6 +93,20 @@ class AndroidDriveAuthorizationClient(context: Context) : DriveAuthorizationClie
     private fun appDataAuthorizationRequest(): AuthorizationRequest = AuthorizationRequest.builder()
         .setRequestedScopes(listOf(Scope(DRIVE_APP_DATA_SCOPE)))
         .build()
+
+    private fun logInfo(message: String) {
+        Log.i(TAG, message)
+        diagnosticLog(message, null)
+    }
+
+    private fun logDebug(message: String, error: Throwable? = null) {
+        if (error == null) {
+            Log.d(TAG, message)
+        } else {
+            Log.d(TAG, message, error)
+        }
+        diagnosticLog(message, error)
+    }
 
     private companion object {
         private const val TAG = "DriveAuthorization"

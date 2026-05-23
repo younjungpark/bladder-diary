@@ -223,7 +223,8 @@ fun AppNavGraph() {
             e2eeNoticeMessage = mainE2eeNotice,
             isDeletingAccount = authState.isDeletingAccount,
             accountDeletionErrorMessage = authState.accountDeletionErrorMessage,
-            driveAuthorizationClient = AppGraph.driveAuthorizationClient,
+            driveAuthorizationClientProvider = { AppGraph.driveAuthorizationClient },
+            diagnosticLogProvider = { AppGraph.diagnosticLogStore.readForExport() },
             onShowCalendar = { showCalendar = true },
             onTogglePin = {
                 if (pinState.isPinSet) {

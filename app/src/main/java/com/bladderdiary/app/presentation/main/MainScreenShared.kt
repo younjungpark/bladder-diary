@@ -20,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
@@ -103,6 +104,7 @@ internal fun MainTopBar(
     onOpenE2eeSettings: () -> Unit,
     onOpenPdfExport: () -> Unit,
     onOpenBackupRestore: () -> Unit,
+    onExportDiagnosticLog: () -> Unit,
     isExportingPdf: Boolean,
     isDeletingAccount: Boolean,
     onOpenAccountDeletion: () -> Unit,
@@ -186,6 +188,7 @@ internal fun MainTopBar(
                 onOpenE2eeSettings = onOpenE2eeSettings,
                 onOpenPdfExport = onOpenPdfExport,
                 onOpenBackupRestore = onOpenBackupRestore,
+                onExportDiagnosticLog = onExportDiagnosticLog,
                 isExportingPdf = isExportingPdf,
                 isDeletingAccount = isDeletingAccount,
                 onOpenAccountDeletion = onOpenAccountDeletion,
@@ -239,6 +242,7 @@ private fun MainOverflowMenu(
     onOpenE2eeSettings: () -> Unit,
     onOpenPdfExport: () -> Unit,
     onOpenBackupRestore: () -> Unit,
+    onExportDiagnosticLog: () -> Unit,
     isExportingPdf: Boolean,
     isDeletingAccount: Boolean,
     onOpenAccountDeletion: () -> Unit,
@@ -344,6 +348,16 @@ private fun MainOverflowMenu(
                     )
                 },
                 onClick = onOpenBackupRestore
+            )
+            DropdownMenuItem(
+                text = { Text("진단 로그 내보내기") },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.BugReport,
+                        contentDescription = null
+                    )
+                },
+                onClick = onExportDiagnosticLog
             )
             DropdownMenuItem(
                 text = { Text(if (isPinSet) "PIN 해제" else "PIN 설정") },
