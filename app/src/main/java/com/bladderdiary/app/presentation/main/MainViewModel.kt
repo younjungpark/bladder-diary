@@ -52,6 +52,7 @@ data class MainUiState(
     val isBackupRunning: Boolean = false,
     val pendingManualBackupContent: String? = null,
     val pendingRestorePreview: BackupRestorePreview? = null,
+    val pendingBackupPasswordChangePreview: BackupRestorePreview? = null,
     val shouldShowRestoreCloudUploadNotice: Boolean = false,
     val isAdding: Boolean = false,
     val isExportingPdf: Boolean = false,
@@ -129,6 +130,8 @@ class MainViewModel(
                     isBackupRunning = backupState.isBackupRunning,
                     pendingManualBackupContent = currentState.pendingManualBackupContent,
                     pendingRestorePreview = currentState.pendingRestorePreview,
+                    pendingBackupPasswordChangePreview = currentState
+                        .pendingBackupPasswordChangePreview,
                     shouldShowRestoreCloudUploadNotice = shouldShowRestoreCloudUploadNotice,
                     isAdding = currentState.isAdding,
                     isExportingPdf = currentState.isExportingPdf,
@@ -490,6 +493,69 @@ class MainViewModel(
                     )
                 )
             }
+        }
+    }
+
+    fun prepareDriveBackupPasswordChange(accessToken: String, currentPassphrase: String) {
+        viewModelScope.launch {
+            val chars = currentPassphrase.toCharArray()
+            _uiState.update {
+                it.copy(
+                    message = null,
+                    pendingBackupPasswordChangePreview = null
+                )
+            }
+            val result = try {
+                backupRepository.prepareDriveBackupPasswordChange(accessToken, chars)
+            } finally {
+                chars.fill('\u0000')
+            }
+            logBackupPreviewResult(source = "PasswordChange", result = result)
+            _uiState.update {
+                it.copy(
+                    pendingBackupPasswordChangePreview = result.getOrNull(),
+                    message = if (result.isSuccess) {
+                        "기존 백업 비밀번호를 확인했습니다. 새 비밀번호를 입력해 주세요."
+                    } else {
+                        result.exceptionOrNull().toBackupOperationMessage(
+                            "백업 비밀번호 확인에 실패했습니다."
+                        )
+                    }
+                )
+            }
+        }
+    }
+
+    fun confirmDriveBackupPasswordChange(newPassphrase: String) {
+        viewModelScope.launch {
+            val chars = newPassphrase.toCharArray()
+            _uiState.update { it.copy(message = null) }
+            val result = try {
+                backupRepository.confirmDriveBackupPasswordChange(chars)
+            } finally {
+                chars.fill('\u0000')
+            }
+            _uiState.update {
+                it.copy(
+                    pendingBackupPasswordChangePreview = if (result.isSuccess) {
+                        null
+                    } else {
+                        it.pendingBackupPasswordChangePreview
+                    },
+                    message = if (result.isSuccess) {
+                        "백업 비밀번호를 변경했습니다. 같은 백업 내용을 새 비밀번호로 다시 저장했습니다."
+                    } else {
+                        result.exceptionOrNull()?.message ?: "백업 비밀번호를 변경하지 못했습니다."
+                    }
+                )
+            }
+        }
+    }
+
+    fun cancelDriveBackupPasswordChange() {
+        viewModelScope.launch {
+            backupRepository.cancelPendingBackupPasswordChange()
+            _uiState.update { it.copy(pendingBackupPasswordChangePreview = null) }
         }
     }
 

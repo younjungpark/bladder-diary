@@ -137,6 +137,7 @@ app/build/outputs/apk/release/app-release.apk
 - Google Drive 백업/복원에는 Google 계정 선택과 `drive.appdata` 권한 동의가 필요합니다. Google Drive 앱 설치는 필수가 아니지만 Google Play services, Google 계정, 네트워크 사용 가능 상태가 필요할 수 있습니다.
 - Google Drive를 사용할 수 없거나 권한을 거부한 경우에도 같은 암호화 포맷의 `.bdbackup` 수동 파일 내보내기/가져오기를 사용할 수 있습니다.
 - 자동 백업은 백업 비밀번호로 최초 백업을 만든 뒤 로컬에 보관된 backup DEK가 있을 때만 동작하며, 기록 변경 후 약 30분 뒤 Supabase 동기화 queue와 별도 WorkManager 작업으로 예약됩니다.
+- 백업 비밀번호 변경은 기존 비밀번호로 최신 Google Drive 백업을 복호화해 확인한 뒤, 같은 백업 내용을 새 비밀번호로 다시 암호화해 업로드합니다.
 - Google Drive 백업 파일에는 Supabase access token, refresh token, PIN, WorkManager 상태, `sync_queue`가 포함되지 않습니다.
 - 회원탈퇴는 기기 로컬 백업 설정과 자동 백업 키를 초기화하지만, 이미 Google Drive `appDataFolder`에 저장된 암호화 백업 파일이나 사용자가 내보낸 `.bdbackup` 파일은 별도 저장소에 남을 수 있습니다.
 - 배뇨 기록은 건강 관련 민감정보일 수 있으며, 앱은 로그인 전과 기존 사용자 업데이트 진입 시 민감정보 및 클라우드 저장 안내를 표시합니다.

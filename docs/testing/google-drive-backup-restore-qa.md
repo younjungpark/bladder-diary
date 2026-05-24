@@ -42,13 +42,13 @@
 ## 자동 테스트 커버리지
 
 - `BackupEnvelopeFactoryTest`
-  백업 envelope 왕복 복호화, 민감 기록 평문 노출 방지, 잘못된 비밀번호/손상 파일 실패를 검증한다.
+  백업 envelope 왕복 복호화, 민감 기록 평문 노출 방지, 같은 payload의 새 비밀번호 재암호화, 잘못된 비밀번호/손상 파일 실패를 검증한다.
 - `BackupEngineTest`
-  fake Drive client 기반 업로드/복원, 저장된 로컬 DEK 누락 시 자동 백업 실패를 검증한다.
+  fake Drive client 기반 업로드/복원, 기존 백업 내용을 새 비밀번호로 다시 업로드하는 흐름, 저장된 로컬 DEK 누락 시 자동 백업 실패를 검증한다.
 - `BackupRestorePlannerTest`
   병합/교체 복원, tombstone 유지, 중복 백업 기록 정리를 검증한다.
 - `MainViewModelTest`
-  Drive 백업 성공 메시지, 수동 백업 파일 생성, 복원 미리보기와 확정 메시지를 검증한다.
+  Drive 백업 성공 메시지, 백업 비밀번호 변경 2단계 흐름, 수동 백업 파일 생성, 복원 미리보기와 확정 메시지를 검증한다.
 - `MainScreenSharedTest`
   Supabase 동기화와 Google Drive 자동 백업 상태 아이콘 표시 정책을 검증한다.
 

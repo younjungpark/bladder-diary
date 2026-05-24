@@ -88,6 +88,53 @@ class BackupEngineTest {
         assertTrue(error is BackupMissingLocalKeyException)
     }
 
+    @Test
+    fun `비밀번호 변경은 기존 백업 내용을 새 비밀번호 envelope로 다시 업로드한다`() = runTest {
+        val payload = backupPayload()
+        val localDataSource = FakeBackupLocalDataSource(payload = payload)
+        val dekStore = FakeBackupDekStore()
+        val driveClient = FakeDriveBackupFileClient()
+        val engine = BackupEngine(
+            localDataSource = localDataSource,
+            backupDekStore = dekStore,
+            driveBackupFileClient = driveClient,
+            envelopeFactory = BackupEnvelopeFactory(clock = { 1_777_000_000_000L })
+        )
+        engine.uploadLatestBackup(
+            accessToken = "drive-token",
+            userId = "user-1",
+            passphrase = "old-secret".toCharArray()
+        ).getOrThrow()
+        val decryption = engine.downloadAndDecryptLatestBackup(
+            accessToken = "drive-token",
+            userId = "user-1",
+            passphrase = "old-secret".toCharArray()
+        ).getOrThrow()
+
+        engine.uploadReEncryptedBackup(
+            accessToken = "drive-token",
+            userId = "user-1",
+            decryption = decryption,
+            newPassphrase = "new-secret".toCharArray()
+        ).getOrThrow()
+
+        val oldPasswordError = engine.downloadAndDecryptLatestBackup(
+            accessToken = "drive-token",
+            userId = "user-1",
+            passphrase = "old-secret".toCharArray()
+        ).exceptionOrNull()
+        val changedDecryption = engine.downloadAndDecryptLatestBackup(
+            accessToken = "drive-token",
+            userId = "user-1",
+            passphrase = "new-secret".toCharArray()
+        ).getOrThrow()
+
+        assertEquals(payload, changedDecryption.payload)
+        assertTrue(oldPasswordError is BackupCryptoException)
+        assertNotNull(dekStore.load("user-1"))
+        assertTrue(localDataSource.restoreCalls.isEmpty())
+    }
+
     private fun backupPayload(): BackupPlainPayloadV1 = BackupPlainPayloadV1(
         exportedAtEpochMs = 1_777_000_000_000L,
         sourceAppVersionName = "1.0.4",

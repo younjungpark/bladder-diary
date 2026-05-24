@@ -112,6 +112,10 @@ fun MainScreen(
 
             PendingDriveAction.Restore -> backupPasswordPurpose = BackupPasswordPurpose.DriveRestore
 
+            PendingDriveAction.ChangePassword ->
+                backupPasswordPurpose =
+                    BackupPasswordPurpose.DrivePasswordChangeCurrent
+
             PendingDriveAction.EnableAutoBackup -> {
                 if (state.isDriveBackupConnected) {
                     viewModel.setAutoBackupEnabled(true)
@@ -382,6 +386,14 @@ fun MainScreen(
         val content = state.pendingManualBackupContent ?: return@LaunchedEffect
         pendingManualBackupContent = content
         manualBackupCreateLauncher.launch("bladderdiary-backup.$BACKUP_FILE_EXTENSION")
+    }
+
+    LaunchedEffect(state.pendingBackupPasswordChangePreview?.previewId) {
+        val preview = state.pendingBackupPasswordChangePreview ?: return@LaunchedEffect
+        if (backupPasswordPurpose == null && !state.isBackupRunning) {
+            Log.d(BACKUP_UI_TAG, "Backup password change ready preview=${preview.previewId}")
+            backupPasswordPurpose = BackupPasswordPurpose.DrivePasswordChangeNew
+        }
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -655,6 +667,9 @@ fun MainScreen(
         },
         onBackupNow = { requestDriveAuthorization(PendingDriveAction.BackupNow) },
         onRestoreFromDrive = { requestDriveAuthorization(PendingDriveAction.Restore) },
+        onChangeBackupPassword = {
+            requestDriveAuthorization(PendingDriveAction.ChangePassword)
+        },
         onToggleAutoBackup = {
             if (state.isAutoBackupEnabled) {
                 viewModel.setAutoBackupEnabled(false)
@@ -682,8 +697,12 @@ fun MainScreen(
         isBusy = state.isBackupRunning,
         onDismiss = {
             if (!state.isBackupRunning) {
+                val purpose = backupPasswordPurpose
                 backupPasswordPurpose = null
                 authorizedDriveAccessToken = null
+                if (purpose == BackupPasswordPurpose.DrivePasswordChangeNew) {
+                    viewModel.cancelDriveBackupPasswordChange()
+                }
             }
         },
         onConfirm = { passphrase ->
@@ -700,6 +719,16 @@ fun MainScreen(
                     val token = consumeAuthorizedDriveAccessToken(purpose)
                         ?: return@BackupPasswordDialog
                     viewModel.prepareDriveRestore(token, passphrase)
+                }
+
+                BackupPasswordPurpose.DrivePasswordChangeCurrent -> {
+                    val token = consumeAuthorizedDriveAccessToken(purpose)
+                        ?: return@BackupPasswordDialog
+                    viewModel.prepareDriveBackupPasswordChange(token, passphrase)
+                }
+
+                BackupPasswordPurpose.DrivePasswordChangeNew -> {
+                    viewModel.confirmDriveBackupPasswordChange(passphrase)
                 }
 
                 BackupPasswordPurpose.EnableAutoBackup -> {
@@ -767,6 +796,8 @@ private fun Long.toRecordTimeLabel(): String {
 internal enum class BackupPasswordPurpose {
     DriveBackup,
     DriveRestore,
+    DrivePasswordChangeCurrent,
+    DrivePasswordChangeNew,
     EnableAutoBackup,
     ManualExport,
     ManualImport
@@ -775,6 +806,7 @@ internal enum class BackupPasswordPurpose {
 private enum class PendingDriveAction {
     BackupNow,
     Restore,
+    ChangePassword,
     EnableAutoBackup
 }
 

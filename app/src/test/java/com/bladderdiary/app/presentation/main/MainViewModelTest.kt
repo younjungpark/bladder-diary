@@ -307,6 +307,43 @@ class MainViewModelTest {
     }
 
     @Test
+    fun `백업 비밀번호 변경은 기존 비밀번호 확인 후 새 비밀번호로 확정한다`() = runTest {
+        val backupRepository = FakeBackupRepository()
+        val preview = BackupRestorePreview(
+            previewId = "change-preview",
+            createdAtEpochMs = 1000L,
+            sourceAppVersionName = "1.0.4",
+            sourceAppVersionCode = 14,
+            sourceDatabaseVersion = 1,
+            recordCount = 2,
+            deletedRecordCount = 0
+        )
+        backupRepository.preparePasswordChangeResult = Result.success(preview)
+        val viewModel = createViewModel(
+            repository = FakeVoidingRepository(),
+            exporter = FakeVoidingPdfExporter(),
+            backupRepository = backupRepository
+        )
+
+        viewModel.prepareDriveBackupPasswordChange("token", "old-password")
+        advanceUntilIdle()
+
+        assertEquals("token", backupRepository.lastPasswordChangeAccessToken)
+        assertEquals("old-password", backupRepository.lastPasswordChangeCurrentPassphrase)
+        assertEquals(preview, viewModel.uiState.value.pendingBackupPasswordChangePreview)
+
+        viewModel.confirmDriveBackupPasswordChange("new-password")
+        advanceUntilIdle()
+
+        assertEquals("new-password", backupRepository.lastPasswordChangeNewPassphrase)
+        assertNull(viewModel.uiState.value.pendingBackupPasswordChangePreview)
+        assertEquals(
+            "백업 비밀번호를 변경했습니다. 같은 백업 내용을 새 비밀번호로 다시 저장했습니다.",
+            viewModel.uiState.value.message
+        )
+    }
+
+    @Test
     fun `수동 백업 생성 시 내보낼 envelope를 보관한다`() = runTest {
         val backupRepository = FakeBackupRepository()
         backupRepository.manualBackupResult = Result.success("{\"backup\":true}")
@@ -421,6 +458,7 @@ private class FakeBackupRepository : BackupRepository {
         )
     )
     var prepareManualRestoreResult: Result<BackupRestorePreview> = prepareDriveRestoreResult
+    var preparePasswordChangeResult: Result<BackupRestorePreview> = prepareDriveRestoreResult
     var confirmRestoreResult: Result<BackupRestoreReport> = Result.success(
         BackupRestoreReport(
             mode = BackupRestoreMode.MERGE,
@@ -431,6 +469,7 @@ private class FakeBackupRepository : BackupRepository {
         )
     )
     var autoBackupResult: Result<Unit> = Result.success(Unit)
+    var confirmPasswordChangeResult: Result<Unit> = Result.success(Unit)
     var lastBackupAccessToken: String? = null
     var lastBackupPassphrase: String? = null
     var lastManualBackupPassphrase: String? = null
@@ -438,6 +477,9 @@ private class FakeBackupRepository : BackupRepository {
     var lastDriveRestorePassphrase: String? = null
     var lastManualRestoreEnvelope: String? = null
     var lastManualRestorePassphrase: String? = null
+    var lastPasswordChangeAccessToken: String? = null
+    var lastPasswordChangeCurrentPassphrase: String? = null
+    var lastPasswordChangeNewPassphrase: String? = null
     var lastRestoreMode: BackupRestoreMode? = null
 
     override fun observeState(): Flow<BackupSettingsState> = state
@@ -477,6 +519,23 @@ private class FakeBackupRepository : BackupRepository {
         lastManualRestorePassphrase = passphrase.concatToString().trimEnd('\u0000')
         return prepareManualRestoreResult
     }
+
+    override suspend fun prepareDriveBackupPasswordChange(
+        accessToken: String,
+        currentPassphrase: CharArray
+    ): Result<BackupRestorePreview> {
+        lastPasswordChangeAccessToken = accessToken
+        lastPasswordChangeCurrentPassphrase =
+            currentPassphrase.concatToString().trimEnd('\u0000')
+        return preparePasswordChangeResult
+    }
+
+    override suspend fun confirmDriveBackupPasswordChange(newPassphrase: CharArray): Result<Unit> {
+        lastPasswordChangeNewPassphrase = newPassphrase.concatToString().trimEnd('\u0000')
+        return confirmPasswordChangeResult
+    }
+
+    override suspend fun cancelPendingBackupPasswordChange() = Unit
 
     override suspend fun confirmPendingRestore(
         mode: BackupRestoreMode

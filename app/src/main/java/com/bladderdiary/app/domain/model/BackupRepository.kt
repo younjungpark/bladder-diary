@@ -44,6 +44,15 @@ interface BackupRepository {
         passphrase: CharArray
     ): Result<BackupRestorePreview>
 
+    suspend fun prepareDriveBackupPasswordChange(
+        accessToken: String,
+        currentPassphrase: CharArray
+    ): Result<BackupRestorePreview>
+
+    suspend fun confirmDriveBackupPasswordChange(newPassphrase: CharArray): Result<Unit>
+
+    suspend fun cancelPendingBackupPasswordChange()
+
     suspend fun confirmPendingRestore(mode: BackupRestoreMode): Result<BackupRestoreReport>
 
     suspend fun cancelPendingRestore()

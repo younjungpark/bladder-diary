@@ -734,6 +734,7 @@ internal fun BackupRestoreDialog(
     onDismiss: () -> Unit,
     onBackupNow: () -> Unit,
     onRestoreFromDrive: () -> Unit,
+    onChangeBackupPassword: () -> Unit,
     onToggleAutoBackup: () -> Unit,
     onExportManualBackup: () -> Unit,
     onImportManualBackup: () -> Unit
@@ -789,6 +790,14 @@ internal fun BackupRestoreDialog(
                     shape = RoundedCornerShape(14.dp)
                 ) {
                     Text("Google Drive에서 복원")
+                }
+                OutlinedButton(
+                    onClick = onChangeBackupPassword,
+                    enabled = isDriveBackupConnected && !isBackupRunning,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Text("백업 비밀번호 변경")
                 }
                 OutlinedButton(
                     onClick = onToggleAutoBackup,
@@ -863,6 +872,8 @@ internal fun BackupPasswordDialog(
     val title = when (purpose) {
         BackupPasswordPurpose.DriveBackup -> "백업 비밀번호"
         BackupPasswordPurpose.DriveRestore -> "복원 비밀번호"
+        BackupPasswordPurpose.DrivePasswordChangeCurrent -> "현재 백업 비밀번호"
+        BackupPasswordPurpose.DrivePasswordChangeNew -> "새 백업 비밀번호"
         BackupPasswordPurpose.EnableAutoBackup -> "자동 백업 비밀번호"
         BackupPasswordPurpose.ManualExport -> "백업 파일 비밀번호"
         BackupPasswordPurpose.ManualImport -> "가져오기 비밀번호"
@@ -875,9 +886,19 @@ internal fun BackupPasswordDialog(
         }
 
         BackupPasswordPurpose.DriveRestore,
+        BackupPasswordPurpose.DrivePasswordChangeCurrent,
         BackupPasswordPurpose.ManualImport -> {
             "백업을 만들 때 사용한 백업 전용 비밀번호를 입력해 주세요. 비밀번호가 틀리면 로컬 기록은 변경되지 않습니다."
         }
+
+        BackupPasswordPurpose.DrivePasswordChangeNew -> {
+            "확인된 Google Drive 백업 내용을 새 비밀번호로 다시 암호화해 저장합니다. 다음 복원부터 새 비밀번호가 필요합니다."
+        }
+    }
+    val fieldLabel = when (purpose) {
+        BackupPasswordPurpose.DrivePasswordChangeCurrent -> "현재 백업 비밀번호"
+        BackupPasswordPurpose.DrivePasswordChangeNew -> "새 백업 비밀번호"
+        else -> "백업 비밀번호"
     }
 
     AlertDialog(
@@ -893,7 +914,7 @@ internal fun BackupPasswordDialog(
                 OutlinedTextField(
                     value = passphrase,
                     onValueChange = { passphrase = it },
-                    label = { Text("백업 비밀번호") },
+                    label = { Text(fieldLabel) },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),

@@ -74,7 +74,7 @@ Google Drive 백업은 Supabase E2EE 비밀문구와 독립된 백업 전용 비
 5. 실제 기록 payload는 backup DEK로 AES-GCM 암호화한다.
 6. 기기 로컬에는 자동 백업을 위해 backup DEK를 Android Keystore로 감싼 뒤 DataStore에 저장한다.
 
-사용자가 백업 비밀번호를 잊으면 새 기기나 재설치 환경에서 백업을 복원할 수 없다. 기존 기기에 로컬 backup DEK가 남아 있으면 비밀번호 변경이나 새 백업 생성은 가능하지만, 이 동작은 2단계 구현에서 명확히 검증해야 한다.
+사용자가 백업 비밀번호를 잊으면 새 기기나 재설치 환경에서 백업을 복원할 수 없다. 비밀번호 변경은 기존 비밀번호로 최신 Drive 백업을 먼저 복호화해 payload를 검증한 뒤, 같은 payload와 backup DEK를 새 비밀번호 envelope로 다시 감싸 업로드한다.
 
 ## 백업 파일 포맷
 
@@ -216,6 +216,7 @@ Google Drive 백업은 Supabase 동기화 상태를 켜거나 끄지 않는다. 
 - 자동 백업은 `google_drive_backup_work` unique WorkManager 작업으로 예약하며, Supabase `voiding_sync_work`와 분리한다. 기록 추가, 수정, 삭제 후 약 30분 지연으로 예약해 짧은 연속 변경을 합친다.
 - `지금 Google Drive 백업`, `Google Drive에서 복원`, 자동 백업 on/off, `.bdbackup` 수동 내보내기/가져오기를 설정 화면에서 제공한다.
 - 복원은 비밀번호 복호화 성공 후 미리보기를 먼저 보여주고, 사용자가 병합/교체를 확정한 뒤에만 Room transaction을 수행한다.
+- 백업 비밀번호 변경은 기존 비밀번호 입력, 최신 Drive 백업 복호화 확인, 새 비밀번호 입력, 같은 백업 내용 재암호화 업로드 순서로 처리한다.
 
 ## BLA-13 문서화 상태
 

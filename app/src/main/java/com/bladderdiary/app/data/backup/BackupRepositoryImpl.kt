@@ -40,7 +40,9 @@ class BackupRepositoryImpl(
 ) : BackupRepository {
     private val activeBackupCount = MutableStateFlow(0)
     private val restoreMutex = Mutex()
+    private val passwordChangeMutex = Mutex()
     private var pendingRestore: PendingRestore? = null
+    private var pendingPasswordChange: PendingPasswordChange? = null
 
     override fun observeState(): Flow<BackupSettingsState> =
         authRepository.sessionFlow.flatMapLatest { session ->
@@ -118,6 +120,67 @@ class BackupRepositoryImpl(
             passphrase = passphrase
         ).mapCatching { decryption ->
             cachePendingRestore(userId, decryption)
+        }
+    }
+
+    override suspend fun prepareDriveBackupPasswordChange(
+        accessToken: String,
+        currentPassphrase: CharArray
+    ): Result<BackupRestorePreview> = withBackupInProgress {
+        val userId = currentUserId()
+        backupEngine.downloadAndDecryptLatestBackup(
+            accessToken = accessToken,
+            userId = userId,
+            passphrase = currentPassphrase
+        ).mapCatching { decryption ->
+            cachePendingPasswordChange(
+                accessToken = accessToken,
+                userId = userId,
+                decryption = decryption
+            )
+        }
+    }
+
+    override suspend fun confirmDriveBackupPasswordChange(newPassphrase: CharArray): Result<Unit> =
+        withBackupInProgress {
+            val activeUserId = currentUserId()
+            val passwordChange = passwordChangeMutex.withLock {
+                pendingPasswordChange ?: throw IllegalStateException(
+                    "비밀번호를 변경할 백업 확인 정보가 없습니다."
+                )
+            }
+            if (passwordChange.userId != activeUserId) {
+                passwordChangeMutex.withLock {
+                    pendingPasswordChange = null
+                }
+                return@withBackupInProgress Result.failure(
+                    IllegalStateException("로그인 사용자가 변경되었습니다. 다시 시도해 주세요.")
+                )
+            }
+
+            val result = backupEngine.uploadReEncryptedBackup(
+                accessToken = passwordChange.accessToken,
+                userId = passwordChange.userId,
+                decryption = passwordChange.decryption,
+                newPassphrase = newPassphrase
+            ).map { Unit }
+            recordBackupResult(passwordChange.userId, result)
+            if (result.isSuccess) {
+                passwordChangeMutex.withLock {
+                    if (
+                        pendingPasswordChange?.preview?.previewId ==
+                        passwordChange.preview.previewId
+                    ) {
+                        pendingPasswordChange = null
+                    }
+                }
+            }
+            result
+        }
+
+    override suspend fun cancelPendingBackupPasswordChange() {
+        passwordChangeMutex.withLock {
+            pendingPasswordChange = null
         }
     }
 
@@ -233,6 +296,23 @@ class BackupRepositoryImpl(
         return preview
     }
 
+    private suspend fun cachePendingPasswordChange(
+        accessToken: String,
+        userId: String,
+        decryption: BackupEnvelopeDecryption
+    ): BackupRestorePreview {
+        val preview = decryption.toPreview()
+        passwordChangeMutex.withLock {
+            pendingPasswordChange = PendingPasswordChange(
+                accessToken = accessToken,
+                userId = userId,
+                preview = preview,
+                decryption = decryption
+            )
+        }
+        return preview
+    }
+
     private fun BackupEnvelopeDecryption.toPreview(): BackupRestorePreview = BackupRestorePreview(
         previewId = UUID.randomUUID().toString(),
         createdAtEpochMs = createdAtEpochMs,
@@ -273,6 +353,13 @@ class BackupRepositoryImpl(
     }
 
     private data class PendingRestore(
+        val userId: String,
+        val preview: BackupRestorePreview,
+        val decryption: BackupEnvelopeDecryption
+    )
+
+    private data class PendingPasswordChange(
+        val accessToken: String,
         val userId: String,
         val preview: BackupRestorePreview,
         val decryption: BackupEnvelopeDecryption

@@ -58,6 +58,42 @@ class BackupEnvelopeFactoryTest {
     }
 
     @Test
+    fun `복호화한 백업은 같은 payload를 새 비밀번호로 다시 암호화할 수 있다`() {
+        val payload = backupPayload()
+        val creation = factory.createWithPassword(
+            payload = payload,
+            passphrase = "old-secret".toCharArray()
+        )
+        val decryption = factory.decrypt(
+            envelopeJson = creation.envelopeJson,
+            passphrase = "old-secret".toCharArray(),
+            targetUserId = "user-1"
+        )
+
+        val changed = factory.reEncryptWithPassword(
+            decryption = decryption,
+            passphrase = "new-secret".toCharArray()
+        )
+
+        val changedDecryption = factory.decrypt(
+            envelopeJson = changed.envelopeJson,
+            passphrase = "new-secret".toCharArray(),
+            targetUserId = "user-1"
+        )
+        val oldPasswordError = runCatching {
+            factory.decrypt(
+                envelopeJson = changed.envelopeJson,
+                passphrase = "old-secret".toCharArray(),
+                targetUserId = "user-1"
+            )
+        }.exceptionOrNull()
+
+        assertEquals(payload, changedDecryption.payload)
+        assertEquals(creation.dekBytes.toList(), changed.dekBytes.toList())
+        assertTrue(oldPasswordError is BackupCryptoException)
+    }
+
+    @Test
     fun `대상 사용자가 다르면 AAD 검증으로 복원에 실패한다`() {
         val creation = factory.createWithPassword(
             payload = backupPayload(),

@@ -121,6 +121,30 @@ class BackupEngine(
         )
     }
 
+    suspend fun uploadReEncryptedBackup(
+        accessToken: String,
+        userId: String,
+        decryption: BackupEnvelopeDecryption,
+        newPassphrase: CharArray
+    ): Result<DriveBackupFileMetadata> = runCatching {
+        val creation = envelopeFactory.reEncryptWithPassword(
+            decryption = decryption,
+            passphrase = newPassphrase
+        )
+        val metadata = driveBackupFileClient.uploadLatestBackup(
+            accessToken = accessToken,
+            backupJson = creation.envelopeJson
+        )
+        backupDekStore.save(
+            userId = userId,
+            storedBackupDek = StoredBackupDek(
+                dekBytes = creation.dekBytes.copyOf(),
+                passwordEnvelope = creation.passwordEnvelope
+            )
+        )
+        metadata
+    }
+
     suspend fun restoreLatestBackup(
         accessToken: String,
         userId: String,

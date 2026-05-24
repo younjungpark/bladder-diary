@@ -48,6 +48,15 @@ class BackupEnvelopeFactory(
         )
     }
 
+    fun reEncryptWithPassword(
+        decryption: BackupEnvelopeDecryption,
+        passphrase: CharArray
+    ): BackupEnvelopeCreation = createWithPassword(
+        payload = decryption.payload,
+        passphrase = passphrase,
+        existingDekBytes = decryption.dekBytes
+    )
+
     fun decrypt(
         envelopeJson: String,
         passphrase: CharArray,
