@@ -10,7 +10,7 @@
 - `google-drive-backup-restore.md`
   Google Drive `appDataFolder` 기반 암호화 백업/복원 설계
 - `security-and-lock-flow.md`
-  로그인, 계정 전환, PIN, E2EE 흐름
+  로그인, PIN, E2EE 흐름
 - `data-model-er.md`
   로컬 Room과 원격 Supabase 테이블의 ER 다이어그램
 

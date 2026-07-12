@@ -35,7 +35,6 @@ import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -68,7 +67,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.bladderdiary.app.domain.model.AuthAccount
 import com.bladderdiary.app.domain.model.SocialProvider
 import com.bladderdiary.app.presentation.privacy.SensitiveCloudNoticeAcknowledgementBlock
 
@@ -194,14 +192,6 @@ fun AuthScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
-                    ExistingAccountNotice(
-                        account = state.rememberedAccount,
-                        isAccountSwitchArmed = state.isAccountSwitchArmed,
-                        isAuthLoading = isAuthBusy,
-                        onArmAccountSwitch = viewModel::armAccountSwitch,
-                        onCancelAccountSwitch = viewModel::cancelPendingAccountSwitch
-                    )
-
                     SensitiveCloudNoticeAcknowledgementBlock(
                         isAcknowledged = isCloudDataNoticeAcknowledged,
                         isEnabled = !isAuthBusy,
@@ -209,18 +199,7 @@ fun AuthScreen(
                         onShowDetails = onShowCloudDataNotice
                     )
 
-                    val rememberedProvider = state.rememberedAccount?.normalizedProvider
                     val canStartLogin = !isAuthBusy && isCloudDataNoticeAcknowledged
-                    val isGoogleEnabled = canStartLogin && (
-                        state.isAccountSwitchArmed ||
-                            rememberedProvider == null ||
-                            rememberedProvider == SocialProvider.GOOGLE.providerKey
-                        )
-                    val isKakaoEnabled = canStartLogin && (
-                        state.isAccountSwitchArmed ||
-                            rememberedProvider == null ||
-                            rememberedProvider == SocialProvider.KAKAO.providerKey
-                        )
 
                     if (state.screenMode == AuthScreenMode.LOGIN) {
                         SocialLoginButton(
@@ -242,7 +221,7 @@ fun AuthScreen(
                             borderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.22f),
                             loading = state.pendingProvider == SocialProvider.GOOGLE &&
                                 state.isOAuthLoading,
-                            enabled = isGoogleEnabled,
+                            enabled = canStartLogin,
                             compact = isCompactWidth,
                             onClick = { viewModel.signInWithSocial(SocialProvider.GOOGLE) }
                         )
@@ -265,7 +244,7 @@ fun AuthScreen(
                             contentColor = Color(0xFF171D1D),
                             loading = state.pendingProvider == SocialProvider.KAKAO &&
                                 state.isOAuthLoading,
-                            enabled = isKakaoEnabled,
+                            enabled = canStartLogin,
                             compact = isCompactWidth,
                             onClick = { viewModel.signInWithSocial(SocialProvider.KAKAO) }
                         )
@@ -672,77 +651,6 @@ private fun submitLabel(mode: AuthScreenMode): String = when (mode) {
     AuthScreenMode.FORGOT_PASSWORD -> "재설정 메일 보내기"
     AuthScreenMode.RESET_PASSWORD -> "새 비밀번호 저장"
     AuthScreenMode.EMAIL_CONFIRMATION -> ""
-}
-
-@Composable
-private fun ExistingAccountNotice(
-    account: AuthAccount?,
-    isAccountSwitchArmed: Boolean,
-    isAuthLoading: Boolean,
-    onArmAccountSwitch: () -> Unit,
-    onCancelAccountSwitch: () -> Unit
-) {
-    if (account == null) return
-
-    val containerColor = if (isAccountSwitchArmed) {
-        MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.88f)
-    } else {
-        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
-    }
-    val contentColor = if (isAccountSwitchArmed) {
-        MaterialTheme.colorScheme.onTertiaryContainer
-    } else {
-        MaterialTheme.colorScheme.onPrimaryContainer
-    }
-
-    Surface(
-        color = containerColor,
-        shape = RoundedCornerShape(22.dp)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text(
-                text = if (isAccountSwitchArmed) "계정 전환 준비됨" else "기존 기록 계정 보호 중",
-                style = MaterialTheme.typography.titleSmall,
-                color = contentColor,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                text = account.summary,
-                style = MaterialTheme.typography.bodyLarge,
-                color = contentColor,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                text = if (isAccountSwitchArmed) {
-                    "다음 로그인부터는 다른 계정으로 전환할 수 있습니다. 실수로 바뀌는 일을 막으려면 아래 취소 버튼으로 보호 모드로 되돌려주세요."
-                } else {
-                    "다른 계정으로 로그인하려면 먼저 아래 버튼으로 계정 전환을 명시적으로 허용해야 합니다."
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = contentColor.copy(alpha = 0.92f)
-            )
-            if (isAccountSwitchArmed) {
-                FilledTonalButton(
-                    onClick = onCancelAccountSwitch,
-                    enabled = !isAuthLoading
-                ) {
-                    Text("계정 전환 취소")
-                }
-            } else {
-                OutlinedButton(
-                    onClick = onArmAccountSwitch,
-                    enabled = !isAuthLoading
-                ) {
-                    Text("다른 계정으로 로그인")
-                }
-            }
-        }
-    }
 }
 
 @Composable

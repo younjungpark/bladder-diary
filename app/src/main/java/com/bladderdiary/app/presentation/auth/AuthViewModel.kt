@@ -42,8 +42,6 @@ data class AuthUiState(
     val pendingProvider: SocialProvider? = null,
     val isLoggedIn: Boolean = false,
     val currentAccount: AuthAccount? = null,
-    val rememberedAccount: AuthAccount? = null,
-    val isAccountSwitchArmed: Boolean = false,
     val isDeletingAccount: Boolean = false,
     val errorMessage: String? = null,
     val oauthErrorMessage: String? = null,
@@ -94,18 +92,6 @@ class AuthViewModel(
                         )
                     }
                 }
-            }
-            .launchIn(viewModelScope)
-
-        authRepository.rememberedAccountFlow
-            .onEach { account ->
-                _uiState.value = _uiState.value.copy(rememberedAccount = account)
-            }
-            .launchIn(viewModelScope)
-
-        authRepository.accountSwitchArmedFlow
-            .onEach { isArmed ->
-                _uiState.value = _uiState.value.copy(isAccountSwitchArmed = isArmed)
             }
             .launchIn(viewModelScope)
 
@@ -220,12 +206,6 @@ class AuthViewModel(
             return
         }
 
-        if (current.screenMode in setOf(AuthScreenMode.LOGIN, AuthScreenMode.SIGN_UP) &&
-            !canUseEmailProvider(current)
-        ) {
-            return
-        }
-
         _uiState.value = _uiState.value.copy(
             isLoading = true,
             errorMessage = null,
@@ -271,22 +251,6 @@ class AuthViewModel(
                 }
             )
         }
-    }
-
-    private fun canUseEmailProvider(current: AuthUiState): Boolean {
-        val rememberedProvider = current.rememberedAccount?.normalizedProvider
-        if (!current.isAccountSwitchArmed &&
-            rememberedProvider != null &&
-            rememberedProvider != EMAIL_PROVIDER
-        ) {
-            _uiState.value = current.copy(
-                errorMessage = buildAccountSwitchGuidance(current.rememberedAccount),
-                oauthErrorMessage = null,
-                infoMessage = null
-            )
-            return false
-        }
-        return true
     }
 
     private suspend fun submitSignIn(current: AuthUiState) {
@@ -358,21 +322,6 @@ class AuthViewModel(
     fun signInWithSocial(provider: SocialProvider) {
         val current = _uiState.value
         if (current.isLoading || current.isOAuthLoading || current.isCallbackLoading) return
-        val rememberedProvider = current.rememberedAccount?.normalizedProvider
-        if (!current.isAccountSwitchArmed &&
-            rememberedProvider != null &&
-            rememberedProvider != provider.providerKey
-        ) {
-            _uiState.value = current.copy(
-                oauthErrorMessage = buildAccountSwitchGuidance(current.rememberedAccount),
-                errorMessage = null,
-                infoMessage = null,
-                pendingProvider = null,
-                isOAuthLoading = false
-            )
-            return
-        }
-
         _uiState.value = _uiState.value.copy(
             isOAuthLoading = true,
             pendingProvider = provider,
@@ -392,28 +341,6 @@ class AuthViewModel(
                     )
                 )
             }
-        }
-    }
-
-    fun armAccountSwitch() {
-        viewModelScope.launch {
-            authRepository.armAccountSwitch()
-            _uiState.value = _uiState.value.copy(
-                errorMessage = null,
-                oauthErrorMessage = null,
-                infoMessage = "다음 로그인부터 다른 계정으로 전환할 수 있습니다."
-            )
-        }
-    }
-
-    fun cancelPendingAccountSwitch() {
-        viewModelScope.launch {
-            authRepository.clearPendingAccountSwitch()
-            _uiState.value = _uiState.value.copy(
-                errorMessage = null,
-                oauthErrorMessage = null,
-                infoMessage = "기존 기록 계정 보호 모드로 돌아왔습니다."
-            )
         }
     }
 
@@ -506,8 +433,6 @@ class AuthViewModel(
     }
 
     companion object {
-        private const val EMAIL_PROVIDER = "email"
-
         fun factory(
             authRepository: AuthRepository,
             voidingRepository: VoidingRepository
@@ -522,9 +447,4 @@ class AuthViewModel(
 private fun debugTrace(message: String, throwable: Throwable? = null) {
     println("[AuthViewModel] $message")
     throwable?.printStackTrace()
-}
-
-private fun buildAccountSwitchGuidance(rememberedAccount: AuthAccount?): String {
-    val summary = rememberedAccount?.summary ?: "기존 기록 계정"
-    return "이 기기의 기존 기록 계정은 $summary 입니다. 다른 계정으로 로그인하려면 먼저 '다른 계정으로 로그인'을 선택해주세요."
 }

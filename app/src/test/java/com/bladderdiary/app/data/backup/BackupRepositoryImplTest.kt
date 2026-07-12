@@ -5,7 +5,6 @@ import com.bladderdiary.app.data.drive.DriveAuthorizationClient
 import com.bladderdiary.app.data.drive.DriveAuthorizationResult
 import com.bladderdiary.app.data.drive.DriveBackupFileClient
 import com.bladderdiary.app.data.drive.DriveBackupFileMetadata
-import com.bladderdiary.app.domain.model.AuthAccount
 import com.bladderdiary.app.domain.model.AuthRepository
 import com.bladderdiary.app.domain.model.AuthResult
 import com.bladderdiary.app.domain.model.BackupSettingsState
@@ -94,9 +93,6 @@ private class FakeAuthRepository : AuthRepository {
     )
 
     override val sessionFlow: Flow<UserSession?> = sessionState
-    override val rememberedAccountFlow: Flow<AuthAccount?> =
-        MutableStateFlow(AuthAccount(userId = "user-1"))
-    override val accountSwitchArmedFlow: Flow<Boolean> = MutableStateFlow(false)
 
     override suspend fun signUp(
         email: String,
@@ -112,10 +108,6 @@ private class FakeAuthRepository : AuthRepository {
 
     override suspend fun handleOAuthCallback(callbackUrl: String): Result<AuthResult> =
         Result.success(AuthResult(userId = "user-1"))
-
-    override suspend fun armAccountSwitch() = Unit
-
-    override suspend fun clearPendingAccountSwitch() = Unit
 
     override suspend fun signOut() {
         sessionState.value = null

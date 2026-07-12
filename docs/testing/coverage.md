@@ -11,7 +11,7 @@
 - `data/remote/`
   provider 해석과 세션 주변 로직
 - `data/repository/`
-  계정 전환 보호, PIN 저장소 동작
+  인증 세션, PIN 저장소 동작
 - `data/security/`
   암호화 유틸
 - `data/backup/`

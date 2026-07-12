@@ -2,7 +2,6 @@ package com.bladderdiary.app.presentation.auth
 
 import com.bladderdiary.app.MainDispatcherRule
 import com.bladderdiary.app.data.remote.SupabaseAuthException
-import com.bladderdiary.app.domain.model.AuthAccount
 import com.bladderdiary.app.domain.model.AuthCallbackResult
 import com.bladderdiary.app.domain.model.AuthCallbackType
 import com.bladderdiary.app.domain.model.AuthRepository
@@ -118,45 +117,13 @@ class AuthViewModelTest {
     }
 
     @Test
-    fun `기존 기록 계정이 카카오면 계정 전환 허용 전에는 구글 로그인을 막는다`() = runTest {
-        val authRepository = FakeAuthRepository(
-            initialSession = null,
-            initialRememberedAccount = AuthAccount(
-                userId = "user-1",
-                email = "trusted@example.com",
-                provider = "kakao"
-            )
-        )
+    fun `로그아웃 상태에서 원하는 소셜 로그인을 바로 시작한다`() = runTest {
+        val authRepository = FakeAuthRepository(initialSession = null)
         val viewModel = AuthViewModel(
             authRepository = authRepository,
             voidingRepository = FakeVoidingRepository()
         )
 
-        advanceUntilIdle()
-        viewModel.signInWithSocial(SocialProvider.GOOGLE)
-        advanceUntilIdle()
-
-        assertEquals(0, authRepository.signInWithSocialCallCount)
-        assertTrue(viewModel.uiState.value.oauthErrorMessage?.contains("기존 기록 계정") == true)
-    }
-
-    @Test
-    fun `계정 전환을 명시적으로 허용하면 다른 소셜 로그인도 진행된다`() = runTest {
-        val authRepository = FakeAuthRepository(
-            initialSession = null,
-            initialRememberedAccount = AuthAccount(
-                userId = "user-1",
-                email = "trusted@example.com",
-                provider = "kakao"
-            )
-        )
-        val viewModel = AuthViewModel(
-            authRepository = authRepository,
-            voidingRepository = FakeVoidingRepository()
-        )
-
-        advanceUntilIdle()
-        viewModel.armAccountSwitch()
         advanceUntilIdle()
         viewModel.signInWithSocial(SocialProvider.GOOGLE)
         advanceUntilIdle()
@@ -360,11 +327,8 @@ class AuthViewModelTest {
     }
 
     @Test
-    fun `기존 소셜 계정 보호 중에는 이메일 로그인을 막는다`() = runTest {
-        val authRepository = FakeAuthRepository(
-            initialSession = null,
-            initialRememberedAccount = AuthAccount("user-1", provider = "google")
-        )
+    fun `로그아웃 상태에서 이메일 로그인을 바로 진행한다`() = runTest {
+        val authRepository = FakeAuthRepository(initialSession = null)
         val viewModel = AuthViewModel(authRepository, FakeVoidingRepository())
         advanceUntilIdle()
 
@@ -373,19 +337,13 @@ class AuthViewModelTest {
         viewModel.submit()
         advanceUntilIdle()
 
-        assertEquals(0, authRepository.signInCallCount)
-        assertTrue(viewModel.uiState.value.errorMessage?.contains("다른 계정으로 로그인") == true)
+        assertEquals(1, authRepository.signInCallCount)
+        assertTrue(viewModel.uiState.value.errorMessage == null)
     }
 }
 
-private class FakeAuthRepository(
-    initialSession: UserSession?,
-    initialRememberedAccount: AuthAccount? = null,
-    initialAccountSwitchArmed: Boolean = false
-) : AuthRepository {
+private class FakeAuthRepository(initialSession: UserSession?) : AuthRepository {
     private val sessionState = MutableStateFlow(initialSession)
-    private val rememberedAccountState = MutableStateFlow(initialRememberedAccount)
-    private val accountSwitchArmedState = MutableStateFlow(initialAccountSwitchArmed)
     var signInWithSocialCallCount: Int = 0
     var signInCallCount: Int = 0
     var signUpCallCount: Int = 0
@@ -409,8 +367,6 @@ private class FakeAuthRepository(
     )
 
     override val sessionFlow: Flow<UserSession?> = sessionState
-    override val rememberedAccountFlow: Flow<AuthAccount?> = rememberedAccountState
-    override val accountSwitchArmedFlow: Flow<Boolean> = accountSwitchArmedState
 
     override suspend fun signUp(email: String, password: String): Result<SignUpResult> {
         signUpCallCount += 1
@@ -465,14 +421,6 @@ private class FakeAuthRepository(
             sessionState.value = UserSession("user-1", "access", "refresh")
         }
         return authCallbackResult
-    }
-
-    override suspend fun armAccountSwitch() {
-        accountSwitchArmedState.value = true
-    }
-
-    override suspend fun clearPendingAccountSwitch() {
-        accountSwitchArmedState.value = false
     }
 
     override suspend fun signOut() {

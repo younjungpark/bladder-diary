@@ -3,7 +3,6 @@
 ## 보안의 핵심 축
 
 - Google / Kakao 소셜 로그인과 이메일/비밀번호 인증 세션 관리
-- 계정 전환 가드와 remembered account 처리
 - 사용자별 4자리 PIN 잠금
 - 클라우드 기록 본문 E2EE 비밀문구와 로컬 복호화 키 보관
 - Google Drive 백업 전용 비밀번호와 로컬 자동 백업용 backup DEK 보관
@@ -39,7 +38,7 @@
 ## 문서 갱신 규칙
 
 - 로그인 제공자, 콜백 URI, 세션 저장 방식이 바뀌면 `product-specs/oauth-configuration.md`와 이 문서를 함께 갱신한다.
-- PIN 정책, 잠금 해제 흐름, 계정 전환 보호 로직이 바뀌면 설계 문서와 테스트 범위를 함께 갱신한다.
+- PIN 정책이나 잠금 해제 흐름이 바뀌면 설계 문서와 테스트 범위를 함께 갱신한다.
 - E2EE 비밀문구, 원격 키 저장, 로컬 키 보관 방식이 바뀌면 관련 설계 문서와 사용자-facing 고지 문구를 함께 점검한다.
 - 비밀값 저장 위치나 릴리즈 서명 방식이 바뀌면 `product-specs/configuration-reference.md`도 함께 갱신한다.
 

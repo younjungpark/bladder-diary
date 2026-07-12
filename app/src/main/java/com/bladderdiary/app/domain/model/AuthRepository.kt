@@ -4,8 +4,6 @@ import kotlinx.coroutines.flow.Flow
 
 interface AuthRepository {
     val sessionFlow: Flow<UserSession?>
-    val rememberedAccountFlow: Flow<AuthAccount?>
-    val accountSwitchArmedFlow: Flow<Boolean>
 
     suspend fun signUp(email: String, password: String): Result<SignUpResult>
     suspend fun signIn(email: String, password: String): Result<AuthResult>
@@ -22,8 +20,6 @@ interface AuthRepository {
         }
     suspend fun handleOAuthCallback(callbackUrl: String): Result<AuthResult> =
         Result.failure(IllegalStateException("인증 콜백을 지원하지 않습니다."))
-    suspend fun armAccountSwitch()
-    suspend fun clearPendingAccountSwitch()
     suspend fun signOut()
     suspend fun deleteAccountData(): Result<Unit> =
         Result.failure(IllegalStateException("회원탈퇴를 지원하지 않습니다."))

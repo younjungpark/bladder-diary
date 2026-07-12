@@ -90,7 +90,7 @@ URL Configuration에서는 Site URL을 실제 운영 안내 페이지 또는 운
 
 Supabase Auth는 확인된 동일 이메일의 identity를 자동으로 하나의 사용자에 연결한다. 연결 후보가 생기면 사전 계정 탈취를 막기 위해 기존의 미확인 identity를 제거할 수 있다. OAuth로 먼저 가입한 이메일을 다시 이메일 회원가입하면 사용자 열거 방지를 위한 모호한 응답이 반환되고 확인 메일이 발송되지 않을 수 있으므로 앱도 계정 존재 여부를 단정하지 않는다.
 
-현재 앱은 manual identity linking을 구현하지 않는다. 로그인된 OAuth 계정에 비밀번호를 추가하는 Supabase API는 존재하지만, 현재 비밀번호 재인증·사용자 의도 확인·계정 전환 정책이 확정되지 않았으므로 일반 회원가입 화면에서 임의로 연결하지 않는다. authorization 판단에는 사용자가 바꿀 수 있는 `user_metadata`를 사용하지 않고 기존 사용자 UUID와 RLS ownership 조건을 유지한다.
+현재 앱은 manual identity linking을 구현하지 않는다. 로그인된 OAuth 계정에 비밀번호를 추가하는 Supabase API는 존재하지만, 현재 비밀번호 재인증과 명시적인 사용자 의도 확인 절차를 제공하지 않으므로 일반 회원가입 화면에서 임의로 연결하지 않는다. authorization 판단에는 사용자가 바꿀 수 있는 `user_metadata`를 사용하지 않고 기존 사용자 UUID와 RLS ownership 조건을 유지한다.
 
 ## Google 설정 기준
 

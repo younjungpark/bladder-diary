@@ -15,7 +15,6 @@ import com.bladderdiary.app.data.remote.dto.AccountDeletionRequestDto
 import com.bladderdiary.app.data.remote.resolveProvider
 import com.bladderdiary.app.data.remote.safeTypeName
 import com.bladderdiary.app.data.security.E2eeLocalKeyStoreDataSource
-import com.bladderdiary.app.domain.model.AuthAccount
 import com.bladderdiary.app.domain.model.AuthCallbackResult
 import com.bladderdiary.app.domain.model.AuthCallbackType
 import com.bladderdiary.app.domain.model.AuthRepository
@@ -49,8 +48,6 @@ class AuthRepositoryImpl(
     private val diagnosticLog: (String) -> Unit = {}
 ) : AuthRepository {
     override val sessionFlow: Flow<UserSession?> = sessionStore.sessionFlow
-    override val rememberedAccountFlow: Flow<AuthAccount?> = sessionStore.rememberedAccountFlow
-    override val accountSwitchArmedFlow: Flow<Boolean> = sessionStore.accountSwitchArmedFlow
     private val refreshMutex = Mutex()
     private var pendingRecoverySession: UserSession? = null
 
@@ -96,11 +93,6 @@ class AuthRepositoryImpl(
     override suspend fun updatePassword(newPassword: String): Result<AuthResult> = runCatching {
         val recoverySession = pendingRecoverySession
             ?: throw IllegalStateException("비밀번호 재설정 링크가 만료되었거나 유효하지 않습니다.")
-        AccountSwitchGuard.ensureAllowed(
-            rememberedAccount = sessionStore.getRememberedAccount(),
-            candidateSession = recoverySession,
-            isAccountSwitchArmed = sessionStore.isAccountSwitchArmed()
-        )
         val user = api.updatePassword(recoverySession.accessToken, newPassword)
         val updatedSession = recoverySession.copy(
             email = user.email ?: recoverySession.email,
@@ -148,17 +140,8 @@ class AuthRepositoryImpl(
             sessionStore.clearPendingOAuthProvider()
         }
 
-    override suspend fun armAccountSwitch() {
-        sessionStore.armAccountSwitch()
-    }
-
-    override suspend fun clearPendingAccountSwitch() {
-        sessionStore.clearPendingAccountSwitch()
-    }
-
     override suspend fun signOut() {
         pendingRecoverySession = null
-        sessionStore.clearPendingAccountSwitch()
         sessionStore.clear()
     }
 
@@ -226,15 +209,8 @@ class AuthRepositoryImpl(
         }
 
     private suspend fun persistApprovedSession(session: UserSession): UserSession {
-        val rememberedAccount = sessionStore.getRememberedAccount()
-        val enrichedSession = session.enrichFromRememberedAccount(rememberedAccount)
-        AccountSwitchGuard.ensureAllowed(
-            rememberedAccount = rememberedAccount,
-            candidateSession = enrichedSession,
-            isAccountSwitchArmed = sessionStore.isAccountSwitchArmed()
-        )
-        sessionStore.save(enrichedSession)
-        return enrichedSession
+        sessionStore.save(session)
+        return session
     }
 
     private suspend fun <T> withFreshAccessToken(
@@ -297,20 +273,5 @@ private fun com.bladderdiary.app.data.remote.dto.AuthResponseDto.toSession(
             preferredProvider = user?.appMetadata?.provider,
             fallbackProvider = fallbackProvider
         )
-    )
-}
-
-private fun UserSession.enrichFromRememberedAccount(rememberedAccount: AuthAccount?): UserSession {
-    val normalizedEmail = email?.trim()?.takeIf { it.isNotEmpty() }
-    val normalizedProvider = provider?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
-    if (rememberedAccount == null || rememberedAccount.userId != userId) {
-        return copy(
-            email = normalizedEmail,
-            provider = normalizedProvider
-        )
-    }
-    return copy(
-        email = normalizedEmail ?: rememberedAccount.email,
-        provider = normalizedProvider ?: rememberedAccount.provider
     )
 }
