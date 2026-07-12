@@ -9,6 +9,12 @@ import org.junit.Test
 
 class MainScreenSharedTest {
     @Test
+    fun `절박감 설명은 의미 라벨과 기존 단계 숫자를 함께 표시한다`() {
+        assertEquals("절박감 보통 · 3단계", 3.toUrgencyDescription())
+        assertEquals("절박감 매우 강함 · 5단계", 5.toUrgencyDescription())
+    }
+
+    @Test
     fun `클라우드 동기화 꺼짐 상태는 상단 아이콘을 숨긴다`() {
         val status = MainUiState(isCloudSyncEnabled = false).toHomeSyncStatus(TestHomePalette)
 

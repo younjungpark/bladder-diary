@@ -733,7 +733,7 @@ private fun DiaryEventCard(
                             event.urgency?.let { urgency ->
                                 val tone = palette.urgencyTone(urgency)
                                 SmallBadge(
-                                    text = "절박감 ${urgency.toUrgencyLabel()}",
+                                    text = urgency.toUrgencyDescription(),
                                     containerColor = tone.container,
                                     contentColor = tone.content
                                 )

@@ -567,7 +567,7 @@ internal fun Int.toUrgencyLabel(): String = when (this) {
     else -> "매우 강함"
 }
 
-internal fun Int.toUrgencyDescription(): String = "절박감 ${toUrgencyLabel()}"
+internal fun Int.toUrgencyDescription(): String = "절박감 ${toUrgencyLabel()} · ${coerceIn(1, 5)}단계"
 
 @Composable
 internal fun rememberHomePalette(): HomePalette = if (isSystemInDarkTheme()) {
