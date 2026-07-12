@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.bladderdiary.app.MainActivity
 import com.bladderdiary.app.domain.model.AuthAccount
+import com.bladderdiary.app.domain.model.AuthCallbackType
 import com.bladderdiary.app.domain.model.AuthRepository
 import com.bladderdiary.app.domain.model.SocialProvider
 import com.bladderdiary.app.domain.model.VoidingRepository
@@ -17,12 +18,27 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 
+enum class AuthScreenMode {
+    LOGIN,
+    SIGN_UP,
+    EMAIL_CONFIRMATION,
+    FORGOT_PASSWORD,
+    RESET_PASSWORD
+}
+
 data class AuthUiState(
     val email: String = "",
     val password: String = "",
-    val isLoginMode: Boolean = true,
+    val passwordConfirmation: String = "",
+    val screenMode: AuthScreenMode = AuthScreenMode.LOGIN,
+    val isPasswordVisible: Boolean = false,
+    val isPasswordConfirmationVisible: Boolean = false,
+    val emailError: String? = null,
+    val passwordError: String? = null,
+    val passwordConfirmationError: String? = null,
     val isLoading: Boolean = false,
     val isOAuthLoading: Boolean = false,
+    val isCallbackLoading: Boolean = false,
     val pendingProvider: SocialProvider? = null,
     val isLoggedIn: Boolean = false,
     val currentAccount: AuthAccount? = null,
@@ -63,17 +79,17 @@ class AuthViewModel(
                     debugTrace("sessionFlow: no active session")
                     hydratedUserId = null
                 } else if (!cloudSyncPreference.isEnabled) {
-                    debugTrace("sessionFlow: cloud sync disabled userId=${session.userId}")
+                    debugTrace("sessionFlow: cloud sync disabled")
                     hydratedUserId = null
                 } else if (hydratedUserId != session.userId) {
-                    debugTrace("sessionFlow: hydrate start userId=${session.userId}")
+                    debugTrace("sessionFlow: hydrate start")
                     hydratedUserId = session.userId
                     val hydrateResult = voidingRepository.fetchAndSyncAll()
                     if (hydrateResult.isSuccess) {
-                        debugTrace("sessionFlow: hydrate success userId=${session.userId}")
+                        debugTrace("sessionFlow: hydrate success")
                     } else {
                         debugTrace(
-                            "sessionFlow: hydrate failed userId=${session.userId}",
+                            "sessionFlow: hydrate failed",
                             hydrateResult.exceptionOrNull()
                         )
                     }
@@ -93,24 +109,73 @@ class AuthViewModel(
             }
             .launchIn(viewModelScope)
 
-        MainActivity.oauthCallbackFlow
+        MainActivity.authCallbackFlow
             .onEach { callbackUrl ->
-                handleOAuthCallback(callbackUrl)
+                handleAuthCallback(callbackUrl)
             }
             .launchIn(viewModelScope)
     }
 
     fun onEmailChange(value: String) {
-        _uiState.value = _uiState.value.copy(email = value)
+        _uiState.value = _uiState.value.copy(
+            email = value,
+            emailError = null,
+            errorMessage = null,
+            infoMessage = null
+        )
     }
 
     fun onPasswordChange(value: String) {
-        _uiState.value = _uiState.value.copy(password = value)
+        _uiState.value = _uiState.value.copy(
+            password = value,
+            passwordError = null,
+            passwordConfirmationError = null,
+            errorMessage = null
+        )
     }
 
-    fun switchMode(isLoginMode: Boolean) {
+    fun onPasswordConfirmationChange(value: String) {
         _uiState.value = _uiState.value.copy(
-            isLoginMode = isLoginMode,
+            passwordConfirmation = value,
+            passwordConfirmationError = null,
+            errorMessage = null
+        )
+    }
+
+    fun togglePasswordVisibility() {
+        _uiState.value = _uiState.value.copy(
+            isPasswordVisible = !_uiState.value.isPasswordVisible
+        )
+    }
+
+    fun togglePasswordConfirmationVisibility() {
+        _uiState.value = _uiState.value.copy(
+            isPasswordConfirmationVisible = !_uiState.value.isPasswordConfirmationVisible
+        )
+    }
+
+    fun showLogin() = showMode(AuthScreenMode.LOGIN)
+
+    fun showSignUp() = showMode(AuthScreenMode.SIGN_UP)
+
+    fun showForgotPassword() = showMode(AuthScreenMode.FORGOT_PASSWORD)
+
+    fun editEmailFromConfirmation() = showMode(AuthScreenMode.SIGN_UP)
+
+    fun switchMode(isLoginMode: Boolean) {
+        showMode(if (isLoginMode) AuthScreenMode.LOGIN else AuthScreenMode.SIGN_UP)
+    }
+
+    private fun showMode(mode: AuthScreenMode) {
+        _uiState.value = _uiState.value.copy(
+            screenMode = mode,
+            password = "",
+            passwordConfirmation = "",
+            isPasswordVisible = false,
+            isPasswordConfirmationVisible = false,
+            emailError = null,
+            passwordError = null,
+            passwordConfirmationError = null,
             errorMessage = null,
             oauthErrorMessage = null,
             infoMessage = null
@@ -119,59 +184,180 @@ class AuthViewModel(
 
     fun submit() {
         val current = _uiState.value
-        if (current.email.isBlank() || current.password.isBlank()) {
+        if (current.isLoading || current.isOAuthLoading || current.isCallbackLoading) return
+        if (current.screenMode == AuthScreenMode.EMAIL_CONFIRMATION) return
+
+        val needsPassword = current.screenMode != AuthScreenMode.FORGOT_PASSWORD
+        val needsPasswordPolicy = current.screenMode in setOf(
+            AuthScreenMode.SIGN_UP,
+            AuthScreenMode.RESET_PASSWORD
+        )
+        val needsConfirmation = needsPasswordPolicy
+        val emailError = if (current.screenMode == AuthScreenMode.RESET_PASSWORD) {
+            null
+        } else {
+            validateEmail(current.email)
+        }
+        val passwordError = if (needsPassword) {
+            validatePassword(current.password, requirePolicy = needsPasswordPolicy)
+        } else {
+            null
+        }
+        val confirmationError = if (needsConfirmation) {
+            validatePasswordConfirmation(current.password, current.passwordConfirmation)
+        } else {
+            null
+        }
+        if (emailError != null || passwordError != null || confirmationError != null) {
             _uiState.value = current.copy(
-                errorMessage = "이메일과 비밀번호를 입력해주세요.",
+                emailError = emailError,
+                passwordError = passwordError,
+                passwordConfirmationError = confirmationError,
+                errorMessage = null,
                 oauthErrorMessage = null,
                 infoMessage = null
             )
             return
         }
 
+        if (current.screenMode in setOf(AuthScreenMode.LOGIN, AuthScreenMode.SIGN_UP) &&
+            !canUseEmailProvider(current)
+        ) {
+            return
+        }
+
+        _uiState.value = _uiState.value.copy(
+            isLoading = true,
+            errorMessage = null,
+            oauthErrorMessage = null,
+            infoMessage = null
+        )
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(
-                isLoading = true,
-                errorMessage = null,
-                oauthErrorMessage = null,
-                infoMessage = null
-            )
-
-            val isLoginMode = _uiState.value.isLoginMode
-            val result = if (isLoginMode) {
-                authRepository.signIn(current.email.trim(), current.password)
-            } else {
-                authRepository.signUp(current.email.trim(), current.password)
-            }
-
-            if (result.isSuccess && !isLoginMode) {
-                _uiState.value = _uiState.value.copy(
-                    isLoading = false,
-                    isLoginMode = true,
-                    password = "",
-                    errorMessage = null,
-                    oauthErrorMessage = null,
-                    infoMessage = "회원가입 요청이 처리되었습니다. 이메일을 확인한 뒤 로그인해주세요."
-                )
-            } else if (result.isSuccess && isLoginMode) {
-                _uiState.value = _uiState.value.copy(
-                    isLoading = false,
-                    errorMessage = null,
-                    oauthErrorMessage = null,
-                    infoMessage = null
-                )
-            } else {
-                _uiState.value = _uiState.value.copy(
-                    isLoading = false,
-                    errorMessage = result.exceptionOrNull()?.message,
-                    oauthErrorMessage = null,
-                    infoMessage = null
-                )
+            when (current.screenMode) {
+                AuthScreenMode.LOGIN -> submitSignIn(current)
+                AuthScreenMode.SIGN_UP -> submitSignUp(current)
+                AuthScreenMode.FORGOT_PASSWORD -> submitPasswordResetRequest(current)
+                AuthScreenMode.RESET_PASSWORD -> submitPasswordUpdate(current)
+                AuthScreenMode.EMAIL_CONFIRMATION -> Unit
             }
         }
     }
 
+    fun resendSignupConfirmation() {
+        val current = _uiState.value
+        if (current.isLoading || current.screenMode != AuthScreenMode.EMAIL_CONFIRMATION) return
+        val emailError = validateEmail(current.email)
+        if (emailError != null) {
+            _uiState.value = current.copy(emailError = emailError)
+            return
+        }
+
+        _uiState.value = _uiState.value.copy(
+            isLoading = true,
+            errorMessage = null,
+            infoMessage = null
+        )
+        viewModelScope.launch {
+            val result = authRepository.resendSignupConfirmation(current.email.trim())
+            _uiState.value = _uiState.value.copy(
+                isLoading = false,
+                errorMessage = result.exceptionOrNull()?.let {
+                    authErrorMessage(it, AuthOperation.RESEND_CONFIRMATION)
+                },
+                infoMessage = if (result.isSuccess) {
+                    "인증 메일을 다시 요청했습니다. 잠시 후 받은편지함을 확인해주세요."
+                } else {
+                    null
+                }
+            )
+        }
+    }
+
+    private fun canUseEmailProvider(current: AuthUiState): Boolean {
+        val rememberedProvider = current.rememberedAccount?.normalizedProvider
+        if (!current.isAccountSwitchArmed &&
+            rememberedProvider != null &&
+            rememberedProvider != EMAIL_PROVIDER
+        ) {
+            _uiState.value = current.copy(
+                errorMessage = buildAccountSwitchGuidance(current.rememberedAccount),
+                oauthErrorMessage = null,
+                infoMessage = null
+            )
+            return false
+        }
+        return true
+    }
+
+    private suspend fun submitSignIn(current: AuthUiState) {
+        val result = authRepository.signIn(current.email.trim(), current.password)
+        _uiState.value = _uiState.value.copy(
+            isLoading = false,
+            errorMessage = result.exceptionOrNull()?.let {
+                authErrorMessage(it, AuthOperation.SIGN_IN)
+            },
+            infoMessage = null
+        )
+    }
+
+    private suspend fun submitSignUp(current: AuthUiState) {
+        val result = authRepository.signUp(current.email.trim(), current.password)
+        val signUpResult = result.getOrNull()
+        if (signUpResult?.isEmailConfirmationRequired == true) {
+            _uiState.value = _uiState.value.copy(
+                screenMode = AuthScreenMode.EMAIL_CONFIRMATION,
+                isLoading = false,
+                password = "",
+                passwordConfirmation = "",
+                errorMessage = null,
+                infoMessage = "회원가입 요청이 처리되었습니다. 받은편지함에서 이메일을 확인해주세요."
+            )
+        } else {
+            _uiState.value = _uiState.value.copy(
+                isLoading = false,
+                errorMessage = result.exceptionOrNull()?.let {
+                    authErrorMessage(it, AuthOperation.SIGN_UP)
+                },
+                infoMessage = null
+            )
+        }
+    }
+
+    private suspend fun submitPasswordResetRequest(current: AuthUiState) {
+        val result = authRepository.requestPasswordReset(current.email.trim())
+        _uiState.value = _uiState.value.copy(
+            isLoading = false,
+            errorMessage = result.exceptionOrNull()?.let {
+                authErrorMessage(it, AuthOperation.REQUEST_PASSWORD_RESET)
+            },
+            infoMessage = if (result.isSuccess) {
+                "가입된 계정이라면 비밀번호 재설정 메일이 전송됩니다. 받은편지함을 확인해주세요."
+            } else {
+                null
+            }
+        )
+    }
+
+    private suspend fun submitPasswordUpdate(current: AuthUiState) {
+        val result = authRepository.updatePassword(current.password)
+        _uiState.value = _uiState.value.copy(
+            isLoading = false,
+            password = if (result.isSuccess) "" else _uiState.value.password,
+            passwordConfirmation = if (result.isSuccess) {
+                ""
+            } else {
+                _uiState.value.passwordConfirmation
+            },
+            errorMessage = result.exceptionOrNull()?.let {
+                authErrorMessage(it, AuthOperation.UPDATE_PASSWORD)
+            },
+            infoMessage = null
+        )
+    }
+
     fun signInWithSocial(provider: SocialProvider) {
         val current = _uiState.value
+        if (current.isLoading || current.isOAuthLoading || current.isCallbackLoading) return
         val rememberedProvider = current.rememberedAccount?.normalizedProvider
         if (!current.isAccountSwitchArmed &&
             rememberedProvider != null &&
@@ -187,21 +373,23 @@ class AuthViewModel(
             return
         }
 
+        _uiState.value = _uiState.value.copy(
+            isOAuthLoading = true,
+            pendingProvider = provider,
+            errorMessage = null,
+            oauthErrorMessage = null,
+            infoMessage = null
+        )
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(
-                isOAuthLoading = true,
-                pendingProvider = provider,
-                errorMessage = null,
-                oauthErrorMessage = null,
-                infoMessage = null
-            )
-
             val result = authRepository.signInWithSocial(provider)
             if (result.isFailure) {
                 _uiState.value = _uiState.value.copy(
                     isOAuthLoading = false,
                     pendingProvider = null,
-                    oauthErrorMessage = result.exceptionOrNull()?.message ?: "소셜 로그인 시작에 실패했습니다."
+                    oauthErrorMessage = authErrorMessage(
+                        result.exceptionOrNull(),
+                        AuthOperation.OAUTH
+                    )
                 )
             }
         }
@@ -229,21 +417,51 @@ class AuthViewModel(
         }
     }
 
-    private fun handleOAuthCallback(callbackUrl: String) {
+    internal fun handleAuthCallback(callbackUrl: String) {
+        if (_uiState.value.isCallbackLoading) return
+        val wasOAuthLoading = _uiState.value.isOAuthLoading
+        _uiState.value = _uiState.value.copy(
+            isCallbackLoading = true,
+            errorMessage = null,
+            oauthErrorMessage = null,
+            infoMessage = null
+        )
         viewModelScope.launch {
-            val result = authRepository.handleOAuthCallback(callbackUrl)
-            if (result.isSuccess) {
+            val result = authRepository.handleAuthCallback(callbackUrl)
+            val callback = result.getOrNull()
+            if (callback?.type == AuthCallbackType.PASSWORD_RECOVERY) {
                 _uiState.value = _uiState.value.copy(
+                    screenMode = AuthScreenMode.RESET_PASSWORD,
+                    isCallbackLoading = false,
                     isOAuthLoading = false,
                     pendingProvider = null,
+                    password = "",
+                    passwordConfirmation = "",
+                    errorMessage = null,
+                    oauthErrorMessage = null,
+                    infoMessage = "새 비밀번호를 입력해주세요."
+                )
+            } else if (result.isSuccess) {
+                _uiState.value = _uiState.value.copy(
+                    isCallbackLoading = false,
+                    isOAuthLoading = false,
+                    pendingProvider = null,
+                    errorMessage = null,
                     oauthErrorMessage = null,
                     infoMessage = null
                 )
             } else {
+                val message = authErrorMessage(
+                    result.exceptionOrNull(),
+                    if (wasOAuthLoading) AuthOperation.OAUTH else AuthOperation.CALLBACK
+                )
                 _uiState.value = _uiState.value.copy(
+                    isCallbackLoading = false,
                     isOAuthLoading = false,
                     pendingProvider = null,
-                    oauthErrorMessage = result.exceptionOrNull()?.message ?: "소셜 로그인 처리에 실패했습니다."
+                    errorMessage = if (wasOAuthLoading) null else message,
+                    oauthErrorMessage = if (wasOAuthLoading) message else null,
+                    infoMessage = null
                 )
             }
         }
@@ -288,6 +506,8 @@ class AuthViewModel(
     }
 
     companion object {
+        private const val EMAIL_PROVIDER = "email"
+
         fun factory(
             authRepository: AuthRepository,
             voidingRepository: VoidingRepository

@@ -5,6 +5,7 @@
 ## 주요 기능
 
 - Google / Kakao 소셜 로그인
+- 이메일 회원가입, 이메일 확인, 이메일/비밀번호 로그인, 비밀번호 재설정
 - 4자리 PIN 잠금
 - 날짜별 배뇨 기록 추가, 수정, 삭제
 - 기록 항목별 메모, 배뇨량, 절박감, 요실금 여부 저장
@@ -20,7 +21,7 @@
 
 ## 화면 구성
 
-- 인증 화면: Google 또는 Kakao 계정으로 로그인
+- 인증 화면: Google, Kakao 또는 이메일 계정으로 회원가입·로그인·비밀번호 재설정
 - 메인 화면: 선택 날짜 기준 기록 타임라인, 요약 정보, 동기화 상태와 로컬 저장 상태 확인
 - 기록 입력 시트: 시간, 절박감, 요실금 여부, 배뇨량, 메모 입력
 - 캘린더 화면: 월간 기록 밀도와 날짜별 기록 유무 확인
@@ -79,9 +80,10 @@ app/src/main/java/com/bladderdiary/app
 009_record_e2ee.sql
 ```
 
-3. Authentication에서 Google, Kakao provider를 활성화합니다. OAuth는 앱에서 Google/Kakao SDK를 직접 붙이지 않고 Supabase Auth Providers를 통해 처리합니다.
-4. Redirect URL에 `bladderdiary://auth/callback`를 추가합니다. 상세 설정은 [docs/product-specs/oauth-configuration.md](docs/product-specs/oauth-configuration.md)를 따릅니다.
-5. 프로젝트 루트의 `local.properties`에 아래 값을 설정합니다.
+3. Authentication에서 Email, Google, Kakao provider를 활성화합니다. Google/Kakao OAuth는 앱에서 제공자 SDK를 직접 붙이지 않고 Supabase Auth Providers를 통해 처리합니다.
+4. 이메일 확인을 요구하도록 설정하고 운영 환경에는 Custom SMTP와 인증된 발신 도메인을 구성합니다. Supabase 기본 SMTP는 개발 확인용이며 운영 발송을 보장하지 않습니다.
+5. Redirect URL에 `bladderdiary://auth/callback`를 추가합니다. 이 URI는 OAuth, 이메일 확인, 비밀번호 복구에 함께 사용됩니다. 상세 설정은 [docs/product-specs/oauth-configuration.md](docs/product-specs/oauth-configuration.md)를 따릅니다.
+6. 프로젝트 루트의 `local.properties`에 아래 값을 설정합니다.
 
 ```properties
 SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
@@ -146,6 +148,8 @@ app/build/outputs/apk/release/app-release.apk
 - 절박감은 `없음`부터 `매우 강함`까지의 의미 라벨과 기존 1~5단계를 함께 표시합니다.
 - 앱 시작 시 일시적인 네트워크 오류로 클라우드 암호화 상태를 확인하지 못하면 기존 설정을 미설정으로 처리하지 않고 다시 시도할 수 있는 안내를 표시합니다.
 - 진단 로그에는 Supabase 연결 재시도, 세션 갱신, E2EE 상태 확인 결과와 네트워크 검증 상태를 남기되 토큰, 이메일, 비밀문구, 사용자 식별값은 기록하지 않습니다.
+- 이메일 확인과 비밀번호 재설정 링크는 `bladderdiary://auth/callback`으로 앱에 돌아오며, 인증 token과 링크 전체를 로그에 기록하지 않습니다.
+- Supabase는 확인된 동일 이메일의 OAuth identity를 자동 연결할 수 있지만 앱은 수동 identity linking을 제공하지 않습니다. 계정 연결 정책은 인증 설정 문서를 따릅니다.
 - 회원탈퇴는 운영자 수동 Auth 삭제를 위한 탈퇴 요청을 먼저 기록하고, 클라우드 앱 기록과 E2EE 키를 삭제한 뒤 기기 로컬 DB, PIN, 세션 정보를 초기화합니다.
 - PDF는 개인 참고용 기록이며 의료적 진단이나 치료 판단을 대체하지 않습니다.
 

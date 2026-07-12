@@ -16,8 +16,11 @@ import com.bladderdiary.app.data.remote.resolveProvider
 import com.bladderdiary.app.data.remote.safeTypeName
 import com.bladderdiary.app.data.security.E2eeLocalKeyStoreDataSource
 import com.bladderdiary.app.domain.model.AuthAccount
+import com.bladderdiary.app.domain.model.AuthCallbackResult
+import com.bladderdiary.app.domain.model.AuthCallbackType
 import com.bladderdiary.app.domain.model.AuthRepository
 import com.bladderdiary.app.domain.model.AuthResult
+import com.bladderdiary.app.domain.model.SignUpResult
 import com.bladderdiary.app.domain.model.SocialProvider
 import com.bladderdiary.app.domain.model.UserSession
 import com.bladderdiary.app.domain.model.toAuthAccount
@@ -49,11 +52,28 @@ class AuthRepositoryImpl(
     override val rememberedAccountFlow: Flow<AuthAccount?> = sessionStore.rememberedAccountFlow
     override val accountSwitchArmedFlow: Flow<Boolean> = sessionStore.accountSwitchArmedFlow
     private val refreshMutex = Mutex()
+    private var pendingRecoverySession: UserSession? = null
 
-    override suspend fun signUp(email: String, password: String): Result<AuthResult> = runCatching {
-        val response = api.signUp(email, password)
-        AuthResult(userId = response.user?.id ?: "pending_email_confirmation")
-    }
+    override suspend fun signUp(email: String, password: String): Result<SignUpResult> =
+        runCatching {
+            val response = api.signUp(email, password, authClient.redirectUri)
+            if (response.accessToken != null) {
+                val session = response.toSession(
+                    fallbackEmail = email.trim(),
+                    fallbackProvider = "email"
+                )
+                val persistedSession = persistApprovedSession(session)
+                SignUpResult(
+                    userId = persistedSession.userId,
+                    isEmailConfirmationRequired = false
+                )
+            } else {
+                SignUpResult(
+                    userId = response.user?.id,
+                    isEmailConfirmationRequired = true
+                )
+            }
+        }
 
     override suspend fun signIn(email: String, password: String): Result<AuthResult> = runCatching {
         val response = api.signIn(email, password)
@@ -62,6 +82,35 @@ class AuthRepositoryImpl(
             fallbackProvider = "email"
         )
         val persistedSession = persistApprovedSession(session)
+        AuthResult(userId = persistedSession.userId)
+    }
+
+    override suspend fun resendSignupConfirmation(email: String): Result<Unit> = runCatching {
+        api.resendSignupConfirmation(email.trim(), authClient.redirectUri)
+    }
+
+    override suspend fun requestPasswordReset(email: String): Result<Unit> = runCatching {
+        api.requestPasswordReset(email.trim(), authClient.redirectUri)
+    }
+
+    override suspend fun updatePassword(newPassword: String): Result<AuthResult> = runCatching {
+        val recoverySession = pendingRecoverySession
+            ?: throw IllegalStateException("비밀번호 재설정 링크가 만료되었거나 유효하지 않습니다.")
+        AccountSwitchGuard.ensureAllowed(
+            rememberedAccount = sessionStore.getRememberedAccount(),
+            candidateSession = recoverySession,
+            isAccountSwitchArmed = sessionStore.isAccountSwitchArmed()
+        )
+        val user = api.updatePassword(recoverySession.accessToken, newPassword)
+        val updatedSession = recoverySession.copy(
+            email = user.email ?: recoverySession.email,
+            provider = resolveProvider(
+                preferredProvider = user.appMetadata?.provider,
+                fallbackProvider = "email"
+            )
+        )
+        val persistedSession = persistApprovedSession(updatedSession)
+        pendingRecoverySession = null
         AuthResult(userId = persistedSession.userId)
     }
 
@@ -78,15 +127,23 @@ class AuthRepositoryImpl(
         sessionStore.clearPendingOAuthProvider()
     }
 
-    override suspend fun handleOAuthCallback(callbackUrl: String): Result<AuthResult> =
+    override suspend fun handleAuthCallback(callbackUrl: String): Result<AuthCallbackResult> =
         runCatching {
             val pendingProvider = sessionStore.getPendingOAuthProvider()
-            val session = authClient.createSessionFromCallback(
+            val callback = authClient.createSessionFromCallback(
                 callbackUrl = callbackUrl,
                 fallbackProvider = pendingProvider
             )
-            val persistedSession = persistApprovedSession(session)
-            AuthResult(userId = persistedSession.userId)
+            if (callback.type == AuthCallbackType.PASSWORD_RECOVERY) {
+                pendingRecoverySession = callback.session
+                AuthCallbackResult(type = callback.type)
+            } else {
+                val persistedSession = persistApprovedSession(callback.session)
+                AuthCallbackResult(
+                    type = callback.type,
+                    userId = persistedSession.userId
+                )
+            }
         }.also {
             sessionStore.clearPendingOAuthProvider()
         }
@@ -100,6 +157,7 @@ class AuthRepositoryImpl(
     }
 
     override suspend fun signOut() {
+        pendingRecoverySession = null
         sessionStore.clearPendingAccountSwitch()
         sessionStore.clear()
     }

@@ -13,6 +13,8 @@
   현재 테스트 패키지 구성을 빠르게 읽는 방법
 - `google-drive-backup-restore-qa.md`
   Google Drive 암호화 백업/복원 수동 QA와 릴리즈 OAuth 검증 기록
+- `email-auth-qa.md`
+  이메일 회원가입·확인·로그인·비밀번호 재설정과 callback 수동 QA
 
 ## 함께 보는 문서
 

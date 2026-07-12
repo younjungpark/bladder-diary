@@ -2,7 +2,7 @@
 
 ## 보안의 핵심 축
 
-- Google / Kakao 소셜 로그인 세션 관리
+- Google / Kakao 소셜 로그인과 이메일/비밀번호 인증 세션 관리
 - 계정 전환 가드와 remembered account 처리
 - 사용자별 4자리 PIN 잠금
 - 클라우드 기록 본문 E2EE 비밀문구와 로컬 복호화 키 보관
@@ -45,7 +45,12 @@
 
 ## 현재 방향
 
-- 소셜 로그인은 Supabase Auth Providers를 통해 Google/Kakao를 연동한다.
+- Google/Kakao 소셜 로그인과 이메일/비밀번호 인증은 Supabase Auth를 사용한다.
+- 이메일 회원가입은 운영에서 이메일 확인을 요구하고, 확인·비밀번호 복구 callback은 기존 OAuth와 같은 `bladderdiary://auth/callback`에서 종류를 구분해 처리한다.
+- 비밀번호 복구 callback의 세션은 새 비밀번호 저장이 성공하기 전까지 일반 로그인 세션으로 저장하지 않는다.
+- 로그인, 가입, 확인 재전송, 복구 오류는 원시 Supabase 응답을 노출하지 않고 계정 존재 여부를 불필요하게 드러내지 않는 문구로 변환한다.
+- callback URL 전체, access token, refresh token, 비밀번호, 이메일 주소는 앱 로그와 진단 로그에 기록하지 않는다.
+- Supabase automatic identity linking은 확인된 동일 이메일에 한해 서버 정책대로 동작하도록 두며, 앱에서 manual linking이나 임의 계정 병합을 제공하지 않는다.
 - 로그인 전에는 배뇨 기록의 민감정보 성격과 선택형 Supabase 클라우드 저장 사실을 안내하고, 기존 로그인 사용자는 안내 버전별 1회 확인을 거친다.
 - 클라우드 동기화는 기본적으로 꺼진 상태이며, 로그인 후 사용자가 로컬만 사용하거나 동기화를 켜도록 명시적으로 선택한다.
 - PIN은 로컬 잠금 기능이며, 계정 비밀번호를 대체하지 않는다.

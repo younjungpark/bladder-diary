@@ -66,4 +66,5 @@
 
 ## 현재 활성 계획
 
-- 현재 별도 활성 계획 없음
+- `exec-plans/active/bla-19-email-auth.md`
+  이메일 인증 정식 지원과 Supabase 운영 설정 후속 작업을 추적한다.

@@ -7,6 +7,22 @@ import kotlinx.serialization.Serializable
 data class AuthRequest(val email: String, val password: String)
 
 @Serializable
+data class EmailRequest(val email: String)
+
+@Serializable
+data class ResendEmailRequest(val type: String, val email: String)
+
+@Serializable
+data class UpdatePasswordRequest(val password: String)
+
+@Serializable
+data class AuthErrorDto(
+    val code: String? = null,
+    @SerialName("error_code")
+    val errorCode: String? = null
+)
+
+@Serializable
 data class RefreshTokenRequest(
     @SerialName("refresh_token")
     val refreshToken: String

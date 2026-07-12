@@ -112,12 +112,14 @@ object AppGraph {
         sessionStore = SessionStore(context)
         pinStore = PinStore(context)
         val networkStatusProvider = AndroidNetworkStatusProvider(context)
-        supabaseApi = SupabaseApi { message ->
-            appendDiagnosticLog(
-                SUPABASE_TRANSPORT_TAG,
-                "$message network=${networkStatusProvider.describe()}"
-            )
-        }
+        supabaseApi = SupabaseApi(
+            diagnosticLog = { message ->
+                appendDiagnosticLog(
+                    SUPABASE_TRANSPORT_TAG,
+                    "$message network=${networkStatusProvider.describe()}"
+                )
+            }
+        )
         supabaseAuthClient = SupabaseAuthClient()
         syncScheduler = SyncScheduler(context)
         backupScheduler = BackupScheduler(context)

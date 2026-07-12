@@ -19,7 +19,7 @@
 
 ## 기본 흐름
 
-1. 사용자는 Supabase Auth Providers를 통해 Google 또는 Kakao로 로그인한다.
+1. 사용자는 Supabase Auth를 통해 Google, Kakao 또는 확인된 이메일/비밀번호로 로그인한다.
 2. 세션 정보와 remembered account가 로컬에 저장된다.
 3. 기존 계정이 남아 있으면 account switch guard가 다른 계정 로그인 전 명시적 허용을 요구한다.
 4. PIN이 설정되어 있으면 앱 잠금 해제에 로컬 PIN 검증이 필요하다.
@@ -28,6 +28,9 @@
 ## 설계 메모
 
 - OAuth 설정 기준은 `../product-specs/oauth-configuration.md`를 따른다.
+- 이메일 확인과 비밀번호 복구는 OAuth와 같은 앱 callback을 사용하되 callback type을 구분한다.
+- recovery session은 새 비밀번호 저장 전까지 일반 세션으로 승격하지 않는다.
+- 확인된 동일 이메일의 identity 자동 연결은 Supabase 정책에 맡기며 앱은 manual linking을 제공하지 않는다.
 - PIN은 로컬 잠금 기능이며, 원격 인증 정보와 별개다.
 - 클라우드 동기화는 E2EE 설정 또는 잠금 해제 후에만 켤 수 있으며 사용자가 직접 비밀문구를 관리한다.
 - 원격 E2EE 상태 조회가 네트워크 오류로 실패한 경우에는 `미설정`으로 추정하지 않는다. 상태를 `확인되지 않음`으로 유지하고 사용자가 다시 조회할 수 있게 한다.

@@ -1,15 +1,15 @@
-# OAuth 설정 기준
+# 인증 및 OAuth 설정 기준
 
 ## 목적
 
-이 문서는 배뇨일기(BladderDiary)의 Google/Kakao OAuth 설정 기준을 한곳에 고정한다. OAuth 기능은 Android 앱이 Google/Kakao SDK를 직접 붙이는 방식이 아니라 Supabase Auth Providers를 통해 동작한다.
+이 문서는 배뇨일기(BladderDiary)의 이메일 인증과 Google/Kakao OAuth 설정 기준을 한곳에 고정한다. OAuth 기능은 Android 앱이 Google/Kakao SDK를 직접 붙이는 방식이 아니라 Supabase Auth Providers를 통해 동작한다.
 
 ## 현재 기준
 
-- 제공자: Google, Kakao
+- 제공자: Email, Google, Kakao
 - 인증 중계: Supabase Auth Providers
 - 앱 패키지명: `com.chausoft.bladderdiary`
-- 앱 딥링크 리다이렉트 URI: `bladderdiary://auth/callback`
+- 앱 딥링크 리다이렉트 URI: `bladderdiary://auth/callback`(OAuth, 이메일 확인, 비밀번호 복구 공용)
 - Supabase Redirect URLs: `bladderdiary://auth/callback`
 
 ## 인증 흐름
@@ -24,6 +24,35 @@
 ```
 
 앱은 OAuth 제공자별 Android SDK를 직접 호출하지 않는다. 앱은 Supabase Auth authorize URL을 열고, 인증 완료 후 커스텀 스킴 딥링크로 돌아오는 콜백을 처리한다.
+
+## 이메일 인증 흐름
+
+### 회원가입과 확인
+
+```text
+앱 이메일 회원가입
+-> Supabase Auth signup
+-> 확인 메일 발송
+-> 사용자가 확인 링크 선택
+-> bladderdiary://auth/callback#...&type=signup
+-> 앱이 callback 세션 검증 및 저장
+```
+
+앱은 이메일 확인이 필요한 응답과 Dashboard에서 자동 확인이 켜진 응답을 모두 처리한다. 운영 기준은 이메일 확인 요구 활성화다. 이메일 확인이 필요한 경우 확인 대기 화면에서 주소 수정과 재전송을 제공하며, 재전송 중에는 중복 요청을 막는다.
+
+### 비밀번호 재설정
+
+```text
+앱 비밀번호 찾기
+-> Supabase Auth recover
+-> 재설정 메일 발송
+-> bladderdiary://auth/callback#...&type=recovery
+-> 새 비밀번호 입력
+-> 인증된 Supabase user password update
+-> 정상 로그인 세션 저장
+```
+
+recovery callback으로 받은 세션은 새 비밀번호 저장 전까지 일반 로그인 세션으로 저장하지 않는다. 만료·오류 callback은 원시 서버 메시지나 token을 표시하지 않고 새 메일 요청 경로를 안내한다.
 
 ## Supabase 설정
 
@@ -41,7 +70,27 @@ Redirect URLs
 bladderdiary://auth/callback
 ```
 
-Google/Kakao provider는 Supabase Auth Providers에서 활성화한다. Provider별 Client ID, Client Secret, 앱 키 같은 외부 콘솔 값은 Supabase에 등록하고, Android 앱에는 넣지 않는다.
+Email/Google/Kakao provider는 Supabase Auth Providers에서 활성화한다. Provider별 Client ID, Client Secret, 앱 키 같은 외부 콘솔 값은 Supabase에 등록하고, Android 앱에는 넣지 않는다.
+
+이메일 provider는 신규 가입과 이메일 확인 요구를 활성화한다. 2026-07-12 공개 Auth 설정 조회에서는 Email provider와 신규 가입은 활성화되어 있지만 이메일 자동 확인이 켜져 있었다. 운영자는 코드 배포와 별도로 이메일 확인 요구를 켜야 한다.
+
+URL Configuration에서는 Site URL을 실제 운영 안내 페이지 또는 운영 웹 URL로 지정하고, Redirect URLs에 정확한 `bladderdiary://auth/callback`을 등록한다. Site URL을 기본 `localhost`로 두지 않는다. 앱은 signup, resend, recover 요청마다 `redirect_to`를 명시한다.
+
+## SMTP와 발송 보호
+
+- Supabase 기본 SMTP는 개발 확인용 best-effort 서비스다. 운영 사용자는 Custom SMTP를 기준으로 준비한다.
+- 발신자 주소와 도메인을 정하고 SPF, DKIM 등 공급자가 요구하는 도메인 인증을 마친다.
+- 확인·복구 템플릿의 링크가 허용된 callback으로 이어지는지 실제 수신 메일로 검증한다.
+- 재전송과 복구 요청의 rate limit을 확인하고 앱의 재시도 안내와 맞춘다.
+- 2026-06-03 이후 새 Free 프로젝트의 기본 SMTP는 템플릿 사용자 지정이 제한될 수 있다. Custom SMTP를 쓰면 운영 템플릿을 관리할 수 있다.
+- CAPTCHA는 남용 신호가 있을 때 검토한다. Dashboard 설정만 먼저 켜지 않고 모바일 앱에서 CAPTCHA token 전달을 지원하는 변경과 함께 배포한다.
+- SMTP 비밀번호, secret/service role key, 실제 계정 비밀번호와 인증 token은 앱, Git, 문서, Linear에 기록하지 않는다.
+
+## 동일 이메일과 identity linking
+
+Supabase Auth는 확인된 동일 이메일의 identity를 자동으로 하나의 사용자에 연결한다. 연결 후보가 생기면 사전 계정 탈취를 막기 위해 기존의 미확인 identity를 제거할 수 있다. OAuth로 먼저 가입한 이메일을 다시 이메일 회원가입하면 사용자 열거 방지를 위한 모호한 응답이 반환되고 확인 메일이 발송되지 않을 수 있으므로 앱도 계정 존재 여부를 단정하지 않는다.
+
+현재 앱은 manual identity linking을 구현하지 않는다. 로그인된 OAuth 계정에 비밀번호를 추가하는 Supabase API는 존재하지만, 현재 비밀번호 재인증·사용자 의도 확인·계정 전환 정책이 확정되지 않았으므로 일반 회원가입 화면에서 임의로 연결하지 않는다. authorization 판단에는 사용자가 바꿀 수 있는 `user_metadata`를 사용하지 않고 기존 사용자 UUID와 RLS ownership 조건을 유지한다.
 
 ## Google 설정 기준
 
@@ -96,7 +145,7 @@ Kakao Developers에서는 Supabase Auth callback URL과 Supabase Provider에서 
 SUPABASE_REDIRECT_URI=bladderdiary://auth/callback
 ```
 
-`AndroidManifest.xml`은 아래 딥링크를 수신할 수 있어야 한다.
+`AndroidManifest.xml`은 아래 딥링크를 수신할 수 있어야 한다. OAuth, 이메일 확인, 비밀번호 복구 callback은 `type`으로 구분한다.
 
 ```text
 scheme: bladderdiary
@@ -104,7 +153,7 @@ host: auth
 pathPrefix: /callback
 ```
 
-OAuth 복귀 안정성을 위해 `MainActivity`는 딥링크 콜백을 받을 수 있어야 하며, 동일 콜백 중복 처리에 유의한다.
+인증 복귀 안정성을 위해 `MainActivity`는 cold start와 실행 중 `onNewIntent`에서 딥링크를 받아야 하며 동일 콜백 중복 처리를 막는다. callback URL 전체와 fragment token은 로그에 남기지 않는다.
 
 ## 새 패키지명 전환 영향
 
@@ -136,6 +185,8 @@ OAuth 콜백 URI는 패키지명이 아니라 커스텀 스킴 기준으로 유�
 3. 로그아웃 후 Kakao 로그인으로 앱에 정상 복귀하는지 확인한다.
 4. Kakao 로그인 후 Supabase 데이터가 복구되는지 확인한다.
 5. 실패 시 앱 로그와 Supabase Auth 로그를 함께 확인한다.
+6. 이메일 회원가입 확인 링크와 비밀번호 복구 링크가 앱으로 돌아오는지 확인한다.
+7. token 없음, 만료, 지원하지 않는 callback이 crash 없이 안내되는지 확인한다.
 
 ## 문제 해결 기준
 
@@ -143,3 +194,9 @@ OAuth 콜백 URI는 패키지명이 아니라 커스텀 스킴 기준으로 유�
 - Google 로그인 실패: Google OAuth 웹 클라이언트의 승인된 리다이렉트 URI가 Supabase Auth callback URL인지 확인한다.
 - Kakao 로그인 실패: Supabase Provider scope와 Kakao Developers 동의항목이 일치하는지 확인한다.
 - 특정 브라우저에서만 복귀 실패: Chrome Custom Tab, 기본 브라우저, `MainActivity` 딥링크 수신 흐름을 실기기에서 확인한다.
+- 확인 메일 미수신: Email provider, 이메일 확인 요구, Custom SMTP, 발신 도메인, rate limit, Auth 로그를 확인한다.
+- 비밀번호 복구 후 입력 화면 미표시: recovery 링크의 Redirect URL과 callback `type=recovery`를 확인하되 링크 전체를 로그에 복사하지 않는다.
+
+## Play Console 후속 기준
+
+이번 코드 변경만으로 Play Console은 자동 갱신되지 않는다. 다음 릴리스에서 새 versionCode의 AAB를 업로드한 뒤 앱 액세스 권한 안내를 이메일 로그인 방식으로 바꾼다. 확인 완료된 리뷰용 계정을 준비하고 `이메일로 로그인`을 선택하는 영문 단계를 기록한다. 비밀번호는 Play Console 보안 입력란에만 저장하며 Git, 문서, Linear 댓글에는 남기지 않는다.

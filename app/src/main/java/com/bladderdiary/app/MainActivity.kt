@@ -17,7 +17,7 @@ class MainActivity : ComponentActivity() {
         installSplashScreen()
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        emitOAuthCallbackIfNeeded(intent)
+        emitAuthCallbackIfNeeded(intent)
 
         setContent {
             BladderDiaryTheme {
@@ -28,37 +28,38 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        emitOAuthCallbackIfNeeded(intent)
+        emitAuthCallbackIfNeeded(intent)
     }
 
-    private fun emitOAuthCallbackIfNeeded(intent: Intent?) {
+    private fun emitAuthCallbackIfNeeded(intent: Intent?) {
         val data = intent?.data ?: return
-        if (!data.isCustomSchemeOAuthCallback()) return
+        if (!data.isCustomSchemeAuthCallback()) return
         val callback = data.toString()
         if (isDuplicateCallback(callback)) return
-        oauthCallbackChannel.trySend(callback)
+        authCallbackChannel.trySend(callback)
     }
 
     companion object {
-        private val oauthCallbackChannel: Channel<String> = Channel(Channel.BUFFERED)
-        val oauthCallbackFlow: Flow<String> = oauthCallbackChannel.receiveAsFlow()
-        private const val OAUTH_CALLBACK_DEDUPE_WINDOW_MS = 2_500L
-        private var lastCallbackUrl: String? = null
+        private val authCallbackChannel: Channel<String> = Channel(Channel.BUFFERED)
+        val authCallbackFlow: Flow<String> = authCallbackChannel.receiveAsFlow()
+        private const val AUTH_CALLBACK_DEDUPE_WINDOW_MS = 2_500L
+        private var lastCallbackHash: Int? = null
         private var lastCallbackHandledAtMs: Long = 0L
 
         @Synchronized
         private fun isDuplicateCallback(url: String): Boolean {
             val now = System.currentTimeMillis()
-            val isDuplicate = lastCallbackUrl == url &&
-                (now - lastCallbackHandledAtMs) <= OAUTH_CALLBACK_DEDUPE_WINDOW_MS
-            lastCallbackUrl = url
+            val callbackHash = url.hashCode()
+            val isDuplicate = lastCallbackHash == callbackHash &&
+                (now - lastCallbackHandledAtMs) <= AUTH_CALLBACK_DEDUPE_WINDOW_MS
+            lastCallbackHash = callbackHash
             lastCallbackHandledAtMs = now
             return isDuplicate
         }
     }
 }
 
-private fun android.net.Uri.isCustomSchemeOAuthCallback(): Boolean =
+private fun android.net.Uri.isCustomSchemeAuthCallback(): Boolean =
     scheme.equals("bladderdiary", ignoreCase = true) &&
         host.equals("auth", ignoreCase = true) &&
         normalizedPathStartsWith("/callback")

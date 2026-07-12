@@ -92,8 +92,11 @@ private class FakeAuthRepository : AuthRepository {
     override val rememberedAccountFlow: Flow<AuthAccount?> = MutableStateFlow(AuthAccount("user-1"))
     override val accountSwitchArmedFlow: Flow<Boolean> = MutableStateFlow(false)
 
-    override suspend fun signUp(email: String, password: String): Result<AuthResult> =
-        Result.success(AuthResult("user-1"))
+    override suspend fun signUp(
+        email: String,
+        password: String
+    ): Result<com.bladderdiary.app.domain.model.SignUpResult> =
+        Result.success(com.bladderdiary.app.domain.model.SignUpResult("user-1", false))
 
     override suspend fun signIn(email: String, password: String): Result<AuthResult> =
         Result.success(AuthResult("user-1"))

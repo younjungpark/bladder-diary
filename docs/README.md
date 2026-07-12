@@ -29,6 +29,7 @@
 - `product-specs/oauth-configuration.md`
 - `design-docs/google-drive-backup-restore.md`
 - `testing/google-drive-backup-restore-qa.md`
+- `testing/email-auth-qa.md`
 - `testing/README.md`
 
 ## 운영 원칙

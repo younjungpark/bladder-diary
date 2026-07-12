@@ -53,6 +53,24 @@ RELEASE_KEY_PASSWORD=your_key_password
 8. `supabase/sql/008_account_deletion_requests.sql`
 9. `supabase/sql/009_record_e2ee.sql`
 
+## Supabase Auth 운영 설정
+
+이메일 인증을 운영하려면 Supabase Dashboard에서 아래 항목을 확인한다. 앱 코드나 저장소에 운영 비밀값을 넣지 않는다.
+
+- Authentication > Providers: Email, Google, Kakao 활성화
+- Email provider: 신규 가입 허용, 이메일 확인 요구 활성화
+- URL Configuration: 운영 Site URL 지정, Redirect URLs에 정확한 `bladderdiary://auth/callback` 등록
+- 이메일 확인과 비밀번호 복구: 두 흐름 모두 `SUPABASE_REDIRECT_URI`를 사용
+- Rate Limits: 가입 확인 재전송과 비밀번호 복구 발송 제한을 운영 규모에 맞게 검토
+- SMTP Settings: 운영용 Custom SMTP, 발신자 주소, 발신 도메인 SPF/DKIM 등 인증 구성
+- Email Templates: 확인·복구 링크가 허용된 앱 callback으로 돌아오는지 점검
+- CAPTCHA: 남용이 관측될 때 도입을 검토한다. Dashboard에서 먼저 켜면 모바일 클라이언트 요청에 CAPTCHA token이 없어 가입·복구가 실패하므로 앱 지원과 함께 적용한다.
+- Manual identity linking: 현재 앱은 제공하지 않는다. 확인된 동일 이메일의 automatic linking만 Supabase 기본 정책에 따른다.
+
+2026-07-12 공개 Auth 설정 조회 기준으로 운영 프로젝트는 Email/Google/Kakao와 신규 가입이 활성화되어 있지만 이메일 자동 확인이 켜져 있다. 목표한 이메일 확인 흐름을 운영하려면 이메일 확인 요구를 활성화해야 한다. Custom SMTP, 발신 도메인, 템플릿, 실제 메일 발송 여부는 별도 운영 확인 항목이다.
+
+Supabase 기본 SMTP는 개발·시험용 best-effort 서비스이며 발송량과 수신 대상에 제한이 생길 수 있다. 실제 사용자는 Custom SMTP를 기준으로 준비하고 SMTP 비밀번호는 Dashboard 보안 설정에만 저장한다. `service_role`, secret key, SMTP 비밀번호, 실제 사용자 비밀번호, 이메일 token, access/refresh token은 Git, 문서, Linear에 기록하지 않는다.
+
 ## 자주 쓰는 명령
 
 ```powershell

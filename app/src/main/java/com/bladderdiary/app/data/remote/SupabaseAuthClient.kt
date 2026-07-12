@@ -2,6 +2,7 @@ package com.bladderdiary.app.data.remote
 
 import com.bladderdiary.app.BuildConfig
 import com.bladderdiary.app.data.remote.dto.AuthUserDto
+import com.bladderdiary.app.domain.model.AuthCallbackType
 import com.bladderdiary.app.domain.model.SocialProvider
 import com.bladderdiary.app.domain.model.UserSession
 import io.ktor.client.HttpClient
@@ -11,14 +12,28 @@ import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.URLBuilder
 import io.ktor.serialization.kotlinx.json.json
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.Json
+import java.net.URI
+import java.net.URLDecoder
+import java.nio.charset.StandardCharsets
 
+data class AuthCallbackSession(val type: AuthCallbackType, val session: UserSession)
+
+internal data class AuthCallbackParameters(
+    val type: AuthCallbackType,
+    val accessToken: String,
+    val refreshToken: String
+)
+
+@OptIn(ExperimentalSerializationApi::class)
 class SupabaseAuthClient {
     private val baseUrl = BuildConfig.SUPABASE_URL.trimEnd('/')
     private val anonKey = BuildConfig.SUPABASE_ANON_KEY
-    private val redirectUri = BuildConfig.SUPABASE_REDIRECT_URI
+    val redirectUri: String = BuildConfig.SUPABASE_REDIRECT_URI
 
     private val client = HttpClient(OkHttp) {
         install(ContentNegotiation) {
@@ -40,48 +55,68 @@ class SupabaseAuthClient {
     suspend fun createSessionFromCallback(
         callbackUrl: String,
         fallbackProvider: String? = null
-    ): UserSession {
-        val uri = android.net.Uri.parse(callbackUrl)
-        val fragmentMap = uri.fragment.toParameterMap()
-        val queryMap = uri.query.toParameterMap()
-        val error = fragmentMap["error"] ?: queryMap["error"]
-        val errorDescription = fragmentMap["error_description"] ?: queryMap["error_description"]
-        if (!error.isNullOrBlank()) {
-            throw IllegalStateException(
-                buildString {
-                    append("OAuth 로그인 실패: ")
-                    append(error)
-                    if (!errorDescription.isNullOrBlank()) {
-                        append(" (")
-                        append(errorDescription)
-                        append(")")
+    ): AuthCallbackSession {
+        val parameters = parseAuthCallback(callbackUrl)
+        val user = fetchUser(parameters.accessToken)
+
+        return AuthCallbackSession(
+            type = parameters.type,
+            session = UserSession(
+                userId = user.id,
+                accessToken = parameters.accessToken,
+                refreshToken = parameters.refreshToken,
+                email = user.email,
+                provider = resolveProvider(
+                    preferredProvider = user.appMetadata?.provider,
+                    fallbackProvider = if (parameters.type == AuthCallbackType.OAUTH) {
+                        fallbackProvider
+                    } else {
+                        "email"
                     }
-                }
-            )
-        }
-
-        val accessToken = fragmentMap["access_token"] ?: queryMap["access_token"]
-            ?: throw IllegalStateException("OAuth 액세스 토큰이 없습니다.")
-        val refreshToken = fragmentMap["refresh_token"] ?: queryMap["refresh_token"].orEmpty()
-        val user = fetchUser(accessToken)
-
-        return UserSession(
-            userId = user.id,
-            accessToken = accessToken,
-            refreshToken = refreshToken,
-            email = user.email,
-            provider = resolveProvider(
-                preferredProvider = user.appMetadata?.provider,
-                fallbackProvider = fallbackProvider
+                )
             )
         )
     }
 
-    private suspend fun fetchUser(accessToken: String): AuthUserDto =
-        client.get("$baseUrl/auth/v1/user") {
+    private suspend fun fetchUser(accessToken: String): AuthUserDto {
+        val response = client.get("$baseUrl/auth/v1/user") {
             header("apikey", anonKey)
             header(HttpHeaders.Authorization, "Bearer $accessToken")
-        }.body()
+        }
+        if (response.status != HttpStatusCode.OK) {
+            throw SupabaseAuthException(response.status.value, "invalid_or_expired_callback")
+        }
+        return response.body()
+    }
+}
+
+internal fun parseAuthCallback(callbackUrl: String): AuthCallbackParameters {
+    val uri = runCatching { URI(callbackUrl) }
+        .getOrElse { throw SupabaseAuthException(400, "invalid_callback") }
+    if (!uri.scheme.equals("bladderdiary", ignoreCase = true) ||
+        !uri.host.equals("auth", ignoreCase = true) ||
+        !uri.path.orEmpty().lowercase().startsWith("/callback")
+    ) {
+        throw SupabaseAuthException(400, "invalid_callback")
+    }
+
+    val fragmentMap = uri.rawFragment.toParameterMap()
+    val queryMap = uri.rawQuery.toParameterMap()
+    val error = fragmentMap["error"] ?: queryMap["error"]
+    if (!error.isNullOrBlank()) {
+        throw SupabaseAuthException(400, error)
+    }
+
+    val callbackType = when (val type = fragmentMap["type"] ?: queryMap["type"]) {
+        null, "" -> AuthCallbackType.OAUTH
+        "signup" -> AuthCallbackType.EMAIL_CONFIRMATION
+        "recovery" -> AuthCallbackType.PASSWORD_RECOVERY
+        else -> throw SupabaseAuthException(400, "unsupported_callback_type:$type")
+    }
+    val accessToken = fragmentMap["access_token"] ?: queryMap["access_token"]
+        ?: throw SupabaseAuthException(400, "missing_access_token")
+    val refreshToken = fragmentMap["refresh_token"] ?: queryMap["refresh_token"].orEmpty()
+    return AuthCallbackParameters(callbackType, accessToken, refreshToken)
 }
 
 internal fun resolveProvider(preferredProvider: String?, fallbackProvider: String?): String? {
@@ -105,7 +140,8 @@ private fun String?.toParameterMap(): Map<String, String> {
             val idx = part.indexOf('=')
             val key = if (idx >= 0) part.substring(0, idx) else part
             val value = if (idx >= 0) part.substring(idx + 1) else ""
-            android.net.Uri.decode(key) to android.net.Uri.decode(value)
+            URLDecoder.decode(key, StandardCharsets.UTF_8.name()) to
+                URLDecoder.decode(value, StandardCharsets.UTF_8.name())
         }
         .toMap()
 }
