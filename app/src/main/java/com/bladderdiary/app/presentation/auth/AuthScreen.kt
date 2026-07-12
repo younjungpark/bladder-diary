@@ -192,12 +192,14 @@ fun AuthScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
-                    SensitiveCloudNoticeAcknowledgementBlock(
-                        isAcknowledged = isCloudDataNoticeAcknowledged,
-                        isEnabled = !isAuthBusy,
-                        onAcknowledge = onAcknowledgeCloudDataNotice,
-                        onShowDetails = onShowCloudDataNotice
-                    )
+                    if (shouldShowCloudDataNoticeAcknowledgement(isCloudDataNoticeAcknowledged)) {
+                        SensitiveCloudNoticeAcknowledgementBlock(
+                            isAcknowledged = isCloudDataNoticeAcknowledged,
+                            isEnabled = !isAuthBusy,
+                            onAcknowledge = onAcknowledgeCloudDataNotice,
+                            onShowDetails = onShowCloudDataNotice
+                        )
+                    }
 
                     val canStartLogin = !isAuthBusy && isCloudDataNoticeAcknowledged
 
@@ -310,6 +312,9 @@ fun AuthScreen(
         }
     }
 }
+
+internal fun shouldShowCloudDataNoticeAcknowledgement(isAcknowledged: Boolean): Boolean =
+    !isAcknowledged
 
 @Composable
 private fun AuthDivider() {
