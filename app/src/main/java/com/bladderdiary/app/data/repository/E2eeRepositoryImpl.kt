@@ -2,6 +2,7 @@ package com.bladderdiary.app.data.repository
 
 import com.bladderdiary.app.data.remote.SupabaseApi
 import com.bladderdiary.app.data.remote.dto.UserE2eeKeyRemoteDto
+import com.bladderdiary.app.data.remote.safeTypeName
 import com.bladderdiary.app.data.security.E2eeLocalKeyStoreDataSource
 import com.bladderdiary.app.data.security.MemoCrypto
 import com.bladderdiary.app.data.security.MemoEncryptionScheme
@@ -31,7 +32,8 @@ import java.security.GeneralSecurityException
 class E2eeRepositoryImpl(
     private val authRepository: AuthRepository,
     private val api: SupabaseApi,
-    private val localKeyStore: E2eeLocalKeyStoreDataSource
+    private val localKeyStore: E2eeLocalKeyStoreDataSource,
+    private val diagnosticLog: (String) -> Unit = {}
 ) : E2eeRepository {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val state = MutableStateFlow(E2eeState())
@@ -59,6 +61,12 @@ class E2eeRepositoryImpl(
     override fun observeState(): Flow<E2eeState> = state.asStateFlow()
 
     override suspend fun refreshRemoteState(): Result<Unit> {
+        state.update {
+            it.copy(
+                isCheckingRemoteState = true,
+                lastErrorMessage = null
+            )
+        }
         val session = authRepository.getSession() ?: run {
             cachedRemoteKey = null
             unlockedUserId = null
@@ -67,6 +75,7 @@ class E2eeRepositoryImpl(
             return Result.success(Unit)
         }
 
+        diagnosticLog("remote state check start")
         return runCatching {
             val remoteKey = withFreshAccessToken { token ->
                 api.getUserE2eeKey(token, session.userId)
@@ -81,6 +90,7 @@ class E2eeRepositoryImpl(
             }
             state.value = E2eeState(
                 isCheckingRemoteState = false,
+                isRemoteStateKnown = true,
                 isEnabled = remoteKey != null,
                 isUnlocked = (
                     remoteKey != null &&
@@ -89,13 +99,15 @@ class E2eeRepositoryImpl(
                     ),
                 lastErrorMessage = null
             )
+            diagnosticLog("remote state check success enabled=${remoteKey != null}")
         }.onFailure { error ->
-            state.value = E2eeState(
-                isCheckingRemoteState = false,
-                isEnabled = cachedRemoteKey != null,
-                isUnlocked = false,
-                lastErrorMessage = error.message ?: "E2EE 상태를 확인하지 못했습니다."
-            )
+            state.update {
+                it.copy(
+                    isCheckingRemoteState = false,
+                    lastErrorMessage = error.message ?: "E2EE 상태를 확인하지 못했습니다."
+                )
+            }
+            diagnosticLog("remote state check failed error=${error.safeTypeName()}")
         }
     }
 
@@ -126,6 +138,7 @@ class E2eeRepositoryImpl(
         runtimeDek = dek
         state.value = E2eeState(
             isCheckingRemoteState = false,
+            isRemoteStateKnown = true,
             isEnabled = true,
             isUnlocked = true,
             lastErrorMessage = null
@@ -162,6 +175,7 @@ class E2eeRepositoryImpl(
         runtimeDek = dek
         state.value = E2eeState(
             isCheckingRemoteState = false,
+            isRemoteStateKnown = true,
             isEnabled = true,
             isUnlocked = true,
             lastErrorMessage = null
@@ -197,6 +211,7 @@ class E2eeRepositoryImpl(
         runtimeDek = dek
         state.value = E2eeState(
             isCheckingRemoteState = false,
+            isRemoteStateKnown = true,
             isEnabled = true,
             isUnlocked = true,
             lastErrorMessage = null
@@ -205,6 +220,7 @@ class E2eeRepositoryImpl(
         val enabled = cachedRemoteKey != null
         state.value = E2eeState(
             isCheckingRemoteState = false,
+            isRemoteStateKnown = true,
             isEnabled = enabled,
             isUnlocked = false,
             lastErrorMessage = error.message ?: "비밀문구 확인에 실패했습니다."
@@ -393,7 +409,7 @@ class E2eeRepositoryImpl(
             if (!error.isJwtExpiredForE2ee()) {
                 throw error
             }
-            val refreshed = authRepository.refreshSession().getOrThrow()
+            val refreshed = authRepository.refreshSession(current.accessToken).getOrThrow()
             block(refreshed.accessToken)
         }
     }

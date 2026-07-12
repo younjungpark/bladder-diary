@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.Flow
 
 data class E2eeState(
     val isCheckingRemoteState: Boolean = false,
+    val isRemoteStateKnown: Boolean = false,
     val isEnabled: Boolean = false,
     val isUnlocked: Boolean = false,
     val lastErrorMessage: String? = null

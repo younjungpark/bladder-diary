@@ -109,6 +109,6 @@ private class FakeAuthRepository : AuthRepository {
         sessionState.value = null
     }
     override suspend fun getSession(): UserSession? = sessionState.value
-    override suspend fun refreshSession(): Result<UserSession> =
+    override suspend fun refreshSession(staleAccessToken: String?): Result<UserSession> =
         Result.success(sessionState.value!!)
 }

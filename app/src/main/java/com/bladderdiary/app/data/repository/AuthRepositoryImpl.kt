@@ -13,6 +13,7 @@ import com.bladderdiary.app.data.remote.SupabaseApi
 import com.bladderdiary.app.data.remote.SupabaseAuthClient
 import com.bladderdiary.app.data.remote.dto.AccountDeletionRequestDto
 import com.bladderdiary.app.data.remote.resolveProvider
+import com.bladderdiary.app.data.remote.safeTypeName
 import com.bladderdiary.app.data.security.E2eeLocalKeyStoreDataSource
 import com.bladderdiary.app.domain.model.AuthAccount
 import com.bladderdiary.app.domain.model.AuthRepository
@@ -25,6 +26,8 @@ import com.bladderdiary.app.worker.SyncScheduler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 class AuthRepositoryImpl(
@@ -39,11 +42,13 @@ class AuthRepositoryImpl(
     private val cloudSyncPreferenceStore: CloudSyncPreferenceStore,
     private val backupScheduler: BackupWorkScheduler,
     private val backupDekStore: BackupDekStore,
-    private val backupPreferenceStore: BackupPreferenceStore
+    private val backupPreferenceStore: BackupPreferenceStore,
+    private val diagnosticLog: (String) -> Unit = {}
 ) : AuthRepository {
     override val sessionFlow: Flow<UserSession?> = sessionStore.sessionFlow
     override val rememberedAccountFlow: Flow<AuthAccount?> = sessionStore.rememberedAccountFlow
     override val accountSwitchArmedFlow: Flow<Boolean> = sessionStore.accountSwitchArmedFlow
+    private val refreshMutex = Mutex()
 
     override suspend fun signUp(email: String, password: String): Result<AuthResult> = runCatching {
         val response = api.signUp(email, password)
@@ -128,22 +133,39 @@ class AuthRepositoryImpl(
 
     override suspend fun getSession(): UserSession? = sessionFlow.first()
 
-    override suspend fun refreshSession(): Result<UserSession> {
-        val current = getSession() ?: return Result.failure(IllegalStateException("로그인이 필요합니다."))
-        if (current.refreshToken.isBlank()) {
-            return Result.failure(IllegalStateException("리프레시 토큰이 없습니다. 다시 로그인해주세요."))
+    override suspend fun refreshSession(staleAccessToken: String?): Result<UserSession> =
+        refreshMutex.withLock {
+            val current = getSession()
+                ?: return@withLock Result.failure(IllegalStateException("로그인이 필요합니다."))
+            if (staleAccessToken != null && current.accessToken != staleAccessToken) {
+                diagnosticLog("refresh skipped because a newer session is already stored")
+                return@withLock Result.success(current)
+            }
+            if (current.refreshToken.isBlank()) {
+                return@withLock Result.failure(
+                    IllegalStateException("리프레시 토큰이 없습니다. 다시 로그인해주세요.")
+                )
+            }
+
+            diagnosticLog("refresh start")
+            runCatching {
+                val response = api.refreshSession(current.refreshToken)
+                val refreshed = response.toSession(
+                    fallbackUserId = current.userId,
+                    fallbackRefreshToken = current.refreshToken,
+                    fallbackEmail = current.email,
+                    fallbackProvider = current.provider
+                )
+                persistApprovedSession(refreshed)
+            }.also { result ->
+                if (result.isSuccess) {
+                    diagnosticLog("refresh success")
+                } else {
+                    val error = result.exceptionOrNull()
+                    diagnosticLog("refresh failed error=${error?.safeTypeName() ?: "UnknownError"}")
+                }
+            }
         }
-        return runCatching {
-            val response = api.refreshSession(current.refreshToken)
-            val refreshed = response.toSession(
-                fallbackUserId = current.userId,
-                fallbackRefreshToken = current.refreshToken,
-                fallbackEmail = current.email,
-                fallbackProvider = current.provider
-            )
-            persistApprovedSession(refreshed)
-        }
-    }
 
     private suspend fun persistApprovedSession(session: UserSession): UserSession {
         val rememberedAccount = sessionStore.getRememberedAccount()
@@ -166,7 +188,7 @@ class AuthRepositoryImpl(
         if (!error.isJwtExpiredForAuth()) {
             throw error
         }
-        val refreshed = refreshSession().getOrThrow()
+        val refreshed = refreshSession(session.accessToken).getOrThrow()
         block(refreshed.accessToken)
     }
 

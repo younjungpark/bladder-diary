@@ -33,6 +33,7 @@ data class E2eePassphraseUiState(
     val mode: E2eeMode = E2eeMode.SETUP,
     val passphrase: String = "",
     val confirmPassphrase: String = "",
+    val isRemoteStateKnown: Boolean = false,
     val isEnabled: Boolean = false,
     val isUnlocked: Boolean = false,
     val isCheckingRemoteState: Boolean = false,
@@ -43,6 +44,7 @@ data class E2eePassphraseUiState(
     val submitEnabled: Boolean
         get() = !isSubmitting &&
             !isCheckingRemoteState &&
+            isRemoteStateKnown &&
             passphrase.length >= MIN_PASSPHRASE_LENGTH &&
             (mode == E2eeMode.UNLOCK || confirmPassphrase.length >= MIN_PASSPHRASE_LENGTH)
 }
@@ -82,7 +84,11 @@ class E2eePassphraseViewModel(
                 mode = resolveMode(latestState, mode),
                 passphrase = "",
                 confirmPassphrase = "",
-                errorMessage = null,
+                errorMessage = if (latestState.isRemoteStateKnown) {
+                    null
+                } else {
+                    latestState.lastErrorMessage
+                },
                 infoMessage = null
             )
         }
@@ -110,7 +116,13 @@ class E2eePassphraseViewModel(
 
     fun submit() {
         val current = _uiState.value
-        if (current.isCheckingRemoteState || current.isSubmitting) return
+        if (
+            current.isCheckingRemoteState ||
+            current.isSubmitting ||
+            !current.isRemoteStateKnown
+        ) {
+            return
+        }
 
         viewModelScope.launch {
             _uiState.update {
@@ -127,6 +139,14 @@ class E2eePassphraseViewModel(
 
     fun clearRuntimeUnlock() {
         e2eeRepository.clearRuntimeUnlock()
+    }
+
+    fun retryRemoteState() {
+        if (_uiState.value.isCheckingRemoteState) return
+
+        viewModelScope.launch {
+            e2eeRepository.refreshRemoteState()
+        }
     }
 
     private suspend fun submitSetup() {
@@ -239,21 +259,22 @@ class E2eePassphraseViewModel(
     private fun applyState(state: E2eeState) {
         val resolvedMode = resolveMode(state, entryMode)
         val modeChanged = _uiState.value.mode != resolvedMode
-        val nextStateErrorMessage = state.lastErrorMessage
-            ?.takeIf { it != lastStateErrorMessage }
+        val previousStateErrorMessage = lastStateErrorMessage
         lastStateErrorMessage = state.lastErrorMessage
         _uiState.update { current ->
             current.copy(
                 mode = resolvedMode,
+                isRemoteStateKnown = state.isRemoteStateKnown,
                 isEnabled = state.isEnabled,
                 isUnlocked = state.isUnlocked,
                 isCheckingRemoteState = state.isCheckingRemoteState,
                 passphrase = if (modeChanged) "" else current.passphrase,
                 confirmPassphrase = if (modeChanged) "" else current.confirmPassphrase,
                 errorMessage = when {
-                    current.errorMessage != null && !modeChanged -> current.errorMessage
-                    nextStateErrorMessage != null -> nextStateErrorMessage
-                    else -> if (modeChanged) null else current.errorMessage
+                    state.lastErrorMessage != null -> state.lastErrorMessage
+                    current.errorMessage == previousStateErrorMessage -> null
+                    modeChanged -> null
+                    else -> current.errorMessage
                 },
                 infoMessage = if (modeChanged) null else current.infoMessage
             )

@@ -15,6 +15,7 @@ import com.bladderdiary.app.data.drive.KtorDriveBackupFileClient
 import com.bladderdiary.app.data.local.AppDatabase
 import com.bladderdiary.app.data.local.CloudDataNoticeStore
 import com.bladderdiary.app.data.local.CloudSyncPreferenceStore
+import com.bladderdiary.app.data.remote.AndroidNetworkStatusProvider
 import com.bladderdiary.app.data.remote.PinStore
 import com.bladderdiary.app.data.remote.SessionStore
 import com.bladderdiary.app.data.remote.SupabaseApi
@@ -110,7 +111,13 @@ object AppGraph {
         db = AppDatabase.create(context)
         sessionStore = SessionStore(context)
         pinStore = PinStore(context)
-        supabaseApi = SupabaseApi()
+        val networkStatusProvider = AndroidNetworkStatusProvider(context)
+        supabaseApi = SupabaseApi { message ->
+            appendDiagnosticLog(
+                SUPABASE_TRANSPORT_TAG,
+                "$message network=${networkStatusProvider.describe()}"
+            )
+        }
         supabaseAuthClient = SupabaseAuthClient()
         syncScheduler = SyncScheduler(context)
         backupScheduler = BackupScheduler(context)
@@ -138,12 +145,14 @@ object AppGraph {
             cloudSyncPreferenceStore = cloudSyncPreferenceStore,
             backupScheduler = backupScheduler,
             backupDekStore = backupDekStore,
-            backupPreferenceStore = backupPreferenceStore
+            backupPreferenceStore = backupPreferenceStore,
+            diagnosticLog = { message -> appendDiagnosticLog(AUTH_SESSION_TAG, message) }
         )
         e2eeRepository = E2eeRepositoryImpl(
             authRepository = authRepository,
             api = supabaseApi,
-            localKeyStore = e2eeLocalKeyStore
+            localKeyStore = e2eeLocalKeyStore,
+            diagnosticLog = { message -> appendDiagnosticLog(E2EE_STATE_TAG, message) }
         )
         backupRepository = BackupRepositoryImpl(
             authRepository = authRepository,
@@ -219,6 +228,9 @@ object AppGraph {
     }
 
     private const val STARTUP_TAG = "BladderDiaryStartup"
+    private const val SUPABASE_TRANSPORT_TAG = "SupabaseTransport"
+    private const val AUTH_SESSION_TAG = "AuthSession"
+    private const val E2EE_STATE_TAG = "E2eeRemoteState"
     private const val DRIVE_TAG = "DriveAuthorization"
     private const val BACKUP_REPOSITORY_TAG = "BackupRepository"
 }

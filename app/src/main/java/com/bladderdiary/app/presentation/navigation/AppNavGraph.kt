@@ -142,8 +142,12 @@ fun AppNavGraph() {
         }
     }
 
+    val requiresE2eeRemoteStateCheck = authState.isLoggedIn &&
+        mainState.isCloudSyncEnabled &&
+        !e2eeState.isRemoteStateKnown
     val requiresCloudRecordEncryption = authState.isLoggedIn &&
         mainState.isCloudSyncEnabled &&
+        e2eeState.isRemoteStateKnown &&
         !e2eeState.isCheckingRemoteState &&
         (!e2eeState.isEnabled || !e2eeState.isUnlocked)
 
@@ -157,6 +161,17 @@ fun AppNavGraph() {
     } else if (pinState.isPinSet && !pinState.isUnlocked) {
         // 이미 PIN이 설정되어 있고 잠긴 상태 (앱 시작/백그라운드 복귀 등)
         PinScreen(viewModel = pinViewModel)
+    } else if (requiresE2eeRemoteStateCheck) {
+        E2eePassphraseScreen(
+            viewModel = e2eeViewModel,
+            entryMode = E2eeEntryMode.AUTO,
+            onCancel = { mainViewModel.setCloudSyncEnabled(false) },
+            onSignOut = {
+                pinViewModel.clearRuntimeUnlock()
+                e2eeViewModel.clearRuntimeUnlock()
+                authViewModel.signOut()
+            }
+        )
     } else if (requiresCloudRecordEncryption) {
         E2eePassphraseScreen(
             viewModel = e2eeViewModel,
@@ -251,11 +266,13 @@ fun AppNavGraph() {
 
     val canShowRequiredCloudDataNotice = authState.isLoggedIn &&
         isCloudDataNoticeAcknowledged == false &&
+        !requiresE2eeRemoteStateCheck &&
         !(pinState.isPinSet && !pinState.isUnlocked) &&
         !(!e2eeState.isCheckingRemoteState && e2eeState.isEnabled && !e2eeState.isUnlocked)
     val canShowRequiredCloudSyncChoice = authState.isLoggedIn &&
         isCloudDataNoticeAcknowledged == true &&
         !mainState.hasCloudSyncChoice &&
+        !requiresE2eeRemoteStateCheck &&
         !(pinState.isPinSet && !pinState.isUnlocked) &&
         !(!e2eeState.isCheckingRemoteState && e2eeState.isEnabled && !e2eeState.isUnlocked)
 

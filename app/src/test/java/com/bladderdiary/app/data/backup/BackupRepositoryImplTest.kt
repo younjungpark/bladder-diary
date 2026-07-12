@@ -120,7 +120,7 @@ private class FakeAuthRepository : AuthRepository {
 
     override suspend fun getSession(): UserSession? = sessionState.value
 
-    override suspend fun refreshSession(): Result<UserSession> =
+    override suspend fun refreshSession(staleAccessToken: String?): Result<UserSession> =
         sessionState.value?.let { Result.success(it) }
             ?: Result.failure(IllegalStateException("로그인이 필요합니다."))
 }

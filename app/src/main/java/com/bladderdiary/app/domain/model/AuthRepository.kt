@@ -17,5 +17,5 @@ interface AuthRepository {
     suspend fun deleteAccountData(): Result<Unit> =
         Result.failure(IllegalStateException("회원탈퇴를 지원하지 않습니다."))
     suspend fun getSession(): UserSession?
-    suspend fun refreshSession(): Result<UserSession>
+    suspend fun refreshSession(staleAccessToken: String? = null): Result<UserSession>
 }

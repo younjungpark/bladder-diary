@@ -29,7 +29,9 @@ class E2eePassphraseViewModelTest {
 
     @Test
     fun `설정 모드에서 비밀문구 불일치면 에러`() = runTest {
-        val repo = FakeE2eeRepository(initial = E2eeState(isEnabled = false))
+        val repo = FakeE2eeRepository(
+            initial = E2eeState(isRemoteStateKnown = true, isEnabled = false)
+        )
         val viewModel = E2eePassphraseViewModel(
             e2eeRepository = repo,
             voidingRepository = FakeVoidingRepository()
@@ -46,7 +48,13 @@ class E2eePassphraseViewModelTest {
 
     @Test
     fun `잠금 해제 성공 시 기록 동기화를 요청한다`() = runTest {
-        val repo = FakeE2eeRepository(initial = E2eeState(isEnabled = true, isUnlocked = false))
+        val repo = FakeE2eeRepository(
+            initial = E2eeState(
+                isRemoteStateKnown = true,
+                isEnabled = true,
+                isUnlocked = false
+            )
+        )
         val voidingRepository = FakeVoidingRepository()
         val viewModel = E2eePassphraseViewModel(
             e2eeRepository = repo,
@@ -64,7 +72,13 @@ class E2eePassphraseViewModelTest {
 
     @Test
     fun `관리 모드에서 잠금 해제된 E2EE는 변경 모드가 된다`() = runTest {
-        val repo = FakeE2eeRepository(initial = E2eeState(isEnabled = true, isUnlocked = true))
+        val repo = FakeE2eeRepository(
+            initial = E2eeState(
+                isRemoteStateKnown = true,
+                isEnabled = true,
+                isUnlocked = true
+            )
+        )
         val viewModel = E2eePassphraseViewModel(
             e2eeRepository = repo,
             voidingRepository = FakeVoidingRepository()
@@ -79,7 +93,13 @@ class E2eePassphraseViewModelTest {
 
     @Test
     fun `변경 모드 제출 시 비밀문구 변경을 요청한다`() = runTest {
-        val repo = FakeE2eeRepository(initial = E2eeState(isEnabled = true, isUnlocked = true))
+        val repo = FakeE2eeRepository(
+            initial = E2eeState(
+                isRemoteStateKnown = true,
+                isEnabled = true,
+                isUnlocked = true
+            )
+        )
         val viewModel = E2eePassphraseViewModel(
             e2eeRepository = repo,
             voidingRepository = FakeVoidingRepository()
@@ -98,7 +118,13 @@ class E2eePassphraseViewModelTest {
 
     @Test
     fun `변경 성공 시 이벤트가 발행된다`() = runTest {
-        val repo = FakeE2eeRepository(initial = E2eeState(isEnabled = true, isUnlocked = true))
+        val repo = FakeE2eeRepository(
+            initial = E2eeState(
+                isRemoteStateKnown = true,
+                isEnabled = true,
+                isUnlocked = true
+            )
+        )
         val viewModel = E2eePassphraseViewModel(
             e2eeRepository = repo,
             voidingRepository = FakeVoidingRepository()
@@ -117,31 +143,75 @@ class E2eePassphraseViewModelTest {
             event
         )
     }
+
+    @Test
+    fun `원격 상태 확인 실패는 설정 모드로 제출하지 않고 재시도한다`() = runTest {
+        val repo = FakeE2eeRepository(
+            initial = E2eeState(
+                isRemoteStateKnown = false,
+                lastErrorMessage = "클라우드 서버에 연결하지 못했습니다."
+            )
+        )
+        val viewModel = E2eePassphraseViewModel(
+            e2eeRepository = repo,
+            voidingRepository = FakeVoidingRepository()
+        )
+
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.isRemoteStateKnown)
+        assertFalse(viewModel.uiState.value.submitEnabled)
+
+        viewModel.retryRemoteState()
+        advanceUntilIdle()
+
+        assertTrue(repo.refreshCalled)
+        assertTrue(viewModel.uiState.value.isRemoteStateKnown)
+        assertFalse(viewModel.uiState.value.isEnabled)
+        assertEquals(null, viewModel.uiState.value.errorMessage)
+    }
 }
 
 private class FakeE2eeRepository(initial: E2eeState) : E2eeRepository {
     private val state = MutableStateFlow(initial)
     var unlockCalled = false
     var changeCalled = false
+    var refreshCalled = false
 
     override fun observeState(): Flow<E2eeState> = state
 
-    override suspend fun refreshRemoteState(): Result<Unit> = Result.success(Unit)
+    override suspend fun refreshRemoteState(): Result<Unit> {
+        refreshCalled = true
+        state.value = E2eeState(isRemoteStateKnown = true, isEnabled = false)
+        return Result.success(Unit)
+    }
 
     override suspend fun setupPassphrase(passphrase: String): Result<Unit> {
-        state.value = E2eeState(isEnabled = true, isUnlocked = true)
+        state.value = E2eeState(
+            isRemoteStateKnown = true,
+            isEnabled = true,
+            isUnlocked = true
+        )
         return Result.success(Unit)
     }
 
     override suspend fun changePassphrase(passphrase: String): Result<Unit> {
         changeCalled = true
-        state.value = E2eeState(isEnabled = true, isUnlocked = true)
+        state.value = E2eeState(
+            isRemoteStateKnown = true,
+            isEnabled = true,
+            isUnlocked = true
+        )
         return Result.success(Unit)
     }
 
     override suspend fun unlock(passphrase: String): Result<Unit> {
         unlockCalled = true
-        state.value = E2eeState(isEnabled = true, isUnlocked = true)
+        state.value = E2eeState(
+            isRemoteStateKnown = true,
+            isEnabled = true,
+            isUnlocked = true
+        )
         return Result.success(Unit)
     }
 

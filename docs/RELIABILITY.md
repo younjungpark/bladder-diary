@@ -65,3 +65,11 @@
 & "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" logcat -c
 & "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" logcat -v time > bladder-diary-google-play-startup.log
 ```
+
+## 아침 첫 실행 Supabase 연결 복구
+
+- 앱은 Supabase 세션 갱신, E2EE 원격 상태 조회, 기록 다운로드에 연결·소켓·전체 요청 타임아웃을 명시한다.
+- 연결 실패나 소켓 타임아웃처럼 일시적인 전송 오류는 짧은 지연 후 한 번만 재시도한다. HTTP 인증·권한 오류는 네트워크 오류로 간주해 반복하지 않는다.
+- 동시에 여러 경로에서 만료된 액세스 토큰을 발견하면 세션 갱신을 직렬화하고, 대기 중 더 최신 세션이 저장됐으면 해당 세션을 재사용한다.
+- E2EE 원격 상태 조회 실패는 `미설정`이 아니라 `확인되지 않음`으로 유지한다. 클라우드 동기화가 켜진 사용자는 기존 비밀문구 설정 화면 대신 연결 확인 및 다시 시도 화면을 본다.
+- `SupabaseTransport`, `AuthSession`, `E2eeRemoteState` 진단 태그에는 작업 종류, 시도 횟수, 예외 타입, 네트워크 검증 여부와 전송 방식만 기록한다. access token, refresh token, 이메일, 비밀문구, 사용자 ID는 기록하지 않는다.

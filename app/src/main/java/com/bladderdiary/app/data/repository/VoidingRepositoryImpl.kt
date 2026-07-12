@@ -387,7 +387,7 @@ class VoidingRepositoryImpl(
                 remoteEventsResult.isFailure &&
                 remoteEventsResult.exceptionOrNull().isJwtExpired()
             ) {
-                val refreshed = authRepository.refreshSession()
+                val refreshed = authRepository.refreshSession(accessToken)
                 if (refreshed.isSuccess) {
                     accessToken = refreshed.getOrThrow().accessToken
                     remoteEventsResult = runCatching {
@@ -729,7 +729,7 @@ class VoidingRepositoryImpl(
             ) to accessToken
         }
 
-        val refreshedSession = authRepository.refreshSession()
+        val refreshedSession = authRepository.refreshSession(accessToken)
         if (refreshedSession.isFailure) {
             val refreshError = refreshedSession.exceptionOrNull()
                 ?: IllegalStateException("세션 갱신 실패")
