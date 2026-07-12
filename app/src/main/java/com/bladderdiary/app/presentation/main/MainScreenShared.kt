@@ -559,15 +559,15 @@ internal fun String.toVolumeMlOrNull(): Int? {
 
 internal fun Int.toVolumeLabel(): String = "$this mL"
 
-internal fun Int.toUrgencyLabel(): String = toString()
-
-internal fun Int.toUrgencyDescription(): String = when (this) {
-    1 -> "절박감 없음"
-    2 -> "절박감 약함"
-    3 -> "절박감 보통"
-    4 -> "절박감 강함"
-    else -> "절박감 매우 강함"
+internal fun Int.toUrgencyLabel(): String = when (this) {
+    1 -> "없음"
+    2 -> "약함"
+    3 -> "보통"
+    4 -> "강함"
+    else -> "매우 강함"
 }
+
+internal fun Int.toUrgencyDescription(): String = "절박감 ${toUrgencyLabel()}"
 
 @Composable
 internal fun rememberHomePalette(): HomePalette = if (isSystemInDarkTheme()) {
