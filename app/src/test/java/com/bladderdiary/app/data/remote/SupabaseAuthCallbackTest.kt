@@ -34,6 +34,34 @@ class SupabaseAuthCallbackTest {
     }
 
     @Test
+    fun `OAuth 시도 ID를 redirect에 추가하고 callback에서 복원한다`() {
+        val redirectUri = buildOAuthRedirectUri(
+            redirectUri = "bladderdiary://auth/callback",
+            attemptId = "attempt-21"
+        )
+        val callback = parseAuthCallback(
+            "$redirectUri#access_token=test&refresh_token=refresh"
+        )
+
+        assertEquals(
+            "bladderdiary://auth/callback?oauth_attempt_id=attempt-21",
+            redirectUri
+        )
+        assertEquals("attempt-21", callback.oauthAttemptId)
+    }
+
+    @Test
+    fun `인증 실패 callback도 token 없이 시도 ID와 오류를 구분한다`() {
+        val envelope = parseAuthCallbackEnvelope(
+            "bladderdiary://auth/callback?oauth_attempt_id=attempt-21&error=access_denied"
+        )
+
+        assertEquals(AuthCallbackType.OAUTH, envelope.type)
+        assertEquals("attempt-21", envelope.oauthAttemptId)
+        assertEquals("access_denied", envelope.errorCode)
+    }
+
+    @Test
     fun `token 없는 callback과 지원하지 않는 종류를 거부한다`() {
         assertThrows(SupabaseAuthException::class.java) {
             parseAuthCallback("bladderdiary://auth/callback?type=signup")

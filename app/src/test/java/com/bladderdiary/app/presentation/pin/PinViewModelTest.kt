@@ -98,8 +98,10 @@ private class FakeAuthRepository : AuthRepository {
     override suspend fun signIn(email: String, password: String): Result<AuthResult> =
         Result.success(AuthResult("user-1"))
 
-    override suspend fun signInWithSocial(provider: SocialProvider): Result<Unit> =
-        Result.success(Unit)
+    override suspend fun signInWithSocial(
+        provider: SocialProvider,
+        attemptId: String
+    ): Result<Unit> = Result.success(Unit)
 
     override suspend fun handleOAuthCallback(callbackUrl: String): Result<AuthResult> =
         Result.success(AuthResult("user-1"))

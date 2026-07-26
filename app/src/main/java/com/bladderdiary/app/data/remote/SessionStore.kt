@@ -22,6 +22,7 @@ class SessionStore(private val context: Context) {
     private val emailKey = stringPreferencesKey("email")
     private val providerKey = stringPreferencesKey("provider")
     private val pendingOAuthProviderKey = stringPreferencesKey("pending_oauth_provider")
+    private val pendingOAuthAttemptIdKey = stringPreferencesKey("pending_oauth_attempt_id")
 
     val sessionFlow: Flow<UserSession?> = context.dataStore.data
         .catch { exception ->
@@ -65,6 +66,7 @@ class SessionStore(private val context: Context) {
             prefs.remove(emailKey)
             prefs.remove(providerKey)
             prefs.remove(pendingOAuthProviderKey)
+            prefs.remove(pendingOAuthAttemptIdKey)
         }
     }
 
@@ -74,18 +76,37 @@ class SessionStore(private val context: Context) {
         }
     }
 
-    suspend fun savePendingOAuthProvider(provider: String) {
+    internal suspend fun savePendingOAuthAttempt(provider: String, attemptId: String) {
         context.dataStore.edit { prefs ->
             prefs[pendingOAuthProviderKey] = provider
+            prefs[pendingOAuthAttemptIdKey] = attemptId
         }
     }
 
-    suspend fun getPendingOAuthProvider(): String? =
-        context.dataStore.data.first()[pendingOAuthProviderKey]
+    internal suspend fun getPendingOAuthAttempt(): PendingOAuthAttempt? {
+        val prefs = context.dataStore.data.first()
+        val provider = prefs[pendingOAuthProviderKey]
+            ?.trim()
+            ?.lowercase()
+            ?.takeIf { it.isNotEmpty() }
+            ?: return null
+        val attemptId = prefs[pendingOAuthAttemptIdKey]
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: return null
+        return PendingOAuthAttempt(provider = provider, attemptId = attemptId)
+    }
 
-    suspend fun clearPendingOAuthProvider() {
+    internal suspend fun clearPendingOAuthAttempt(expectedAttemptId: String? = null) {
         context.dataStore.edit { prefs ->
-            prefs.remove(pendingOAuthProviderKey)
+            if (shouldClearPendingOAuthAttempt(
+                    currentAttemptId = prefs[pendingOAuthAttemptIdKey],
+                    expectedAttemptId = expectedAttemptId
+                )
+            ) {
+                prefs.remove(pendingOAuthProviderKey)
+                prefs.remove(pendingOAuthAttemptIdKey)
+            }
         }
     }
 
@@ -102,3 +123,10 @@ class SessionStore(private val context: Context) {
         )
     }
 }
+
+internal data class PendingOAuthAttempt(val provider: String, val attemptId: String)
+
+internal fun shouldClearPendingOAuthAttempt(
+    currentAttemptId: String?,
+    expectedAttemptId: String?
+): Boolean = expectedAttemptId == null || currentAttemptId == expectedAttemptId

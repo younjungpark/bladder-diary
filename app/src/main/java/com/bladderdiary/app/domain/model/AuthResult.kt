@@ -10,4 +10,8 @@ enum class AuthCallbackType {
     PASSWORD_RECOVERY
 }
 
-data class AuthCallbackResult(val type: AuthCallbackType, val userId: String? = null)
+data class AuthCallbackResult(
+    val type: AuthCallbackType,
+    val userId: String? = null,
+    val isIgnored: Boolean = false
+)

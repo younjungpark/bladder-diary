@@ -17,6 +17,10 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 
 enum class AuthScreenMode {
     LOGIN,
@@ -56,6 +60,9 @@ class AuthViewModel(
     private val _uiState = MutableStateFlow(AuthUiState())
     val uiState: StateFlow<AuthUiState> = _uiState.asStateFlow()
     private var hydratedUserId: String? = null
+    private var activeOAuthAttempt: OAuthAttempt? = null
+    private val authCallbackMutex = Mutex()
+    private val queuedAuthCallbackCount = AtomicInteger()
 
     init {
         authRepository.sessionFlow.combine(
@@ -98,6 +105,12 @@ class AuthViewModel(
         MainActivity.authCallbackFlow
             .onEach { callbackUrl ->
                 handleAuthCallback(callbackUrl)
+            }
+            .launchIn(viewModelScope)
+
+        MainActivity.authBrowserClosedFlow
+            .onEach {
+                handleOAuthBrowserClosed()
             }
             .launchIn(viewModelScope)
     }
@@ -322,16 +335,22 @@ class AuthViewModel(
     fun signInWithSocial(provider: SocialProvider) {
         val current = _uiState.value
         if (current.isLoading || current.isOAuthLoading || current.isCallbackLoading) return
+        val attempt = OAuthAttempt(
+            id = UUID.randomUUID().toString(),
+            provider = provider
+        )
+        activeOAuthAttempt = attempt
         _uiState.value = _uiState.value.copy(
             isOAuthLoading = true,
-            pendingProvider = provider,
+            pendingProvider = attempt.provider,
             errorMessage = null,
             oauthErrorMessage = null,
             infoMessage = null
         )
         viewModelScope.launch {
-            val result = authRepository.signInWithSocial(provider)
-            if (result.isFailure) {
+            val result = authRepository.signInWithSocial(provider, attempt.id)
+            if (result.isFailure && activeOAuthAttempt?.id == attempt.id) {
+                activeOAuthAttempt = null
                 _uiState.value = _uiState.value.copy(
                     isOAuthLoading = false,
                     pendingProvider = null,
@@ -344,53 +363,118 @@ class AuthViewModel(
         }
     }
 
-    internal fun handleAuthCallback(callbackUrl: String) {
-        if (_uiState.value.isCallbackLoading) return
-        val wasOAuthLoading = _uiState.value.isOAuthLoading
-        _uiState.value = _uiState.value.copy(
-            isCallbackLoading = true,
-            errorMessage = null,
-            oauthErrorMessage = null,
-            infoMessage = null
-        )
+    internal fun handleOAuthBrowserClosed() {
+        val cancelledAttempt = activeOAuthAttempt
+        activeOAuthAttempt = null
+        if (cancelledAttempt != null) {
+            _uiState.value = _uiState.value.copy(
+                isOAuthLoading = false,
+                pendingProvider = null,
+                errorMessage = null,
+                oauthErrorMessage = null,
+                infoMessage = "로그인이 취소되었습니다."
+            )
+        }
         viewModelScope.launch {
-            val result = authRepository.handleAuthCallback(callbackUrl)
-            val callback = result.getOrNull()
-            if (callback?.type == AuthCallbackType.PASSWORD_RECOVERY) {
+            val result = authRepository.cancelPendingSocialSignIn(cancelledAttempt?.id)
+            if (result.isFailure && activeOAuthAttempt == null) {
                 _uiState.value = _uiState.value.copy(
-                    screenMode = AuthScreenMode.RESET_PASSWORD,
-                    isCallbackLoading = false,
-                    isOAuthLoading = false,
-                    pendingProvider = null,
-                    password = "",
-                    passwordConfirmation = "",
-                    errorMessage = null,
-                    oauthErrorMessage = null,
-                    infoMessage = "새 비밀번호를 입력해주세요."
-                )
-            } else if (result.isSuccess) {
-                _uiState.value = _uiState.value.copy(
-                    isCallbackLoading = false,
-                    isOAuthLoading = false,
-                    pendingProvider = null,
-                    errorMessage = null,
-                    oauthErrorMessage = null,
-                    infoMessage = null
-                )
-            } else {
-                val message = authErrorMessage(
-                    result.exceptionOrNull(),
-                    if (wasOAuthLoading) AuthOperation.OAUTH else AuthOperation.CALLBACK
-                )
-                _uiState.value = _uiState.value.copy(
-                    isCallbackLoading = false,
-                    isOAuthLoading = false,
-                    pendingProvider = null,
-                    errorMessage = if (wasOAuthLoading) null else message,
-                    oauthErrorMessage = if (wasOAuthLoading) message else null,
-                    infoMessage = null
+                    infoMessage = null,
+                    oauthErrorMessage = authErrorMessage(
+                        result.exceptionOrNull(),
+                        AuthOperation.OAUTH
+                    )
                 )
             }
+        }
+    }
+
+    internal fun handleAuthCallback(callbackUrl: String) {
+        queuedAuthCallbackCount.incrementAndGet()
+        viewModelScope.launch {
+            authCallbackMutex.withLock {
+                try {
+                    processAuthCallback(callbackUrl)
+                } finally {
+                    queuedAuthCallbackCount.decrementAndGet()
+                }
+            }
+        }
+    }
+
+    private suspend fun processAuthCallback(callbackUrl: String) {
+        val wasOAuthLoading = _uiState.value.isOAuthLoading
+        _uiState.value = _uiState.value.copy(isCallbackLoading = true)
+        val result = authRepository.handleAuthCallback(callbackUrl)
+        val callback = result.getOrNull()
+        if (callback?.isIgnored == true) {
+            handleIgnoredAuthCallback()
+        } else if (callback?.type == AuthCallbackType.PASSWORD_RECOVERY) {
+            activeOAuthAttempt = null
+            _uiState.value = _uiState.value.copy(
+                screenMode = AuthScreenMode.RESET_PASSWORD,
+                isCallbackLoading = false,
+                isOAuthLoading = false,
+                pendingProvider = null,
+                password = "",
+                passwordConfirmation = "",
+                errorMessage = null,
+                oauthErrorMessage = null,
+                infoMessage = "새 비밀번호를 입력해주세요."
+            )
+        } else if (result.isSuccess) {
+            activeOAuthAttempt = null
+            _uiState.value = _uiState.value.copy(
+                isCallbackLoading = false,
+                isOAuthLoading = false,
+                pendingProvider = null,
+                errorMessage = null,
+                oauthErrorMessage = null,
+                infoMessage = null
+            )
+        } else {
+            activeOAuthAttempt = null
+            val message = authErrorMessage(
+                result.exceptionOrNull(),
+                if (wasOAuthLoading) AuthOperation.OAUTH else AuthOperation.CALLBACK
+            )
+            _uiState.value = _uiState.value.copy(
+                isCallbackLoading = false,
+                isOAuthLoading = false,
+                pendingProvider = null,
+                errorMessage = if (wasOAuthLoading) null else message,
+                oauthErrorMessage = if (wasOAuthLoading) message else null,
+                infoMessage = null
+            )
+        }
+    }
+
+    private suspend fun handleIgnoredAuthCallback() {
+        if (queuedAuthCallbackCount.get() > 1) return
+        val interruptedAttempt = activeOAuthAttempt
+        activeOAuthAttempt = null
+        _uiState.value = _uiState.value.copy(
+            isCallbackLoading = false,
+            isOAuthLoading = false,
+            pendingProvider = null,
+            errorMessage = null,
+            oauthErrorMessage = null,
+            infoMessage = if (interruptedAttempt == null) {
+                _uiState.value.infoMessage
+            } else {
+                "이전 로그인 응답을 무시했습니다. 다시 시도해주세요."
+            }
+        )
+        if (interruptedAttempt == null) return
+        val cancelResult = authRepository.cancelPendingSocialSignIn(interruptedAttempt.id)
+        if (cancelResult.isFailure && activeOAuthAttempt == null) {
+            _uiState.value = _uiState.value.copy(
+                infoMessage = null,
+                oauthErrorMessage = authErrorMessage(
+                    cancelResult.exceptionOrNull(),
+                    AuthOperation.OAUTH
+                )
+            )
         }
     }
 
@@ -443,6 +527,8 @@ class AuthViewModel(
         }
     }
 }
+
+private data class OAuthAttempt(val id: String, val provider: SocialProvider)
 
 private fun debugTrace(message: String, throwable: Throwable? = null) {
     println("[AuthViewModel] $message")

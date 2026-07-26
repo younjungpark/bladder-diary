@@ -133,6 +133,186 @@ class AuthViewModelTest {
     }
 
     @Test
+    fun `Google 인증을 취소하면 로딩을 해제하고 즉시 다시 시도한다`() = runTest {
+        val authRepository = FakeAuthRepository(initialSession = null)
+        val viewModel = AuthViewModel(authRepository, FakeVoidingRepository())
+
+        viewModel.signInWithSocial(SocialProvider.GOOGLE)
+        advanceUntilIdle()
+        viewModel.handleOAuthBrowserClosed()
+        viewModel.signInWithSocial(SocialProvider.GOOGLE)
+        advanceUntilIdle()
+
+        assertEquals(1, authRepository.cancelPendingSocialSignInCallCount)
+        assertEquals(2, authRepository.signInWithSocialCallCount)
+        assertEquals(
+            authRepository.socialAttempts.first().second,
+            authRepository.cancelledAttemptIds.single()
+        )
+        assertTrue(
+            authRepository.socialAttempts.first().second !=
+                authRepository.socialAttempts.last().second
+        )
+        assertTrue(viewModel.uiState.value.isOAuthLoading)
+        assertEquals(SocialProvider.GOOGLE, viewModel.uiState.value.pendingProvider)
+    }
+
+    @Test
+    fun `Kakao 인증을 취소하면 로딩을 해제하고 즉시 다시 시도한다`() = runTest {
+        val authRepository = FakeAuthRepository(initialSession = null)
+        val viewModel = AuthViewModel(authRepository, FakeVoidingRepository())
+
+        viewModel.signInWithSocial(SocialProvider.KAKAO)
+        advanceUntilIdle()
+        viewModel.handleOAuthBrowserClosed()
+        viewModel.signInWithSocial(SocialProvider.KAKAO)
+        advanceUntilIdle()
+
+        assertEquals(1, authRepository.cancelPendingSocialSignInCallCount)
+        assertEquals(2, authRepository.signInWithSocialCallCount)
+        assertEquals(SocialProvider.KAKAO, viewModel.uiState.value.pendingProvider)
+        assertTrue(viewModel.uiState.value.isOAuthLoading)
+    }
+
+    @Test
+    fun `Kakao 인증을 취소하면 이메일 로그인을 선택할 수 있다`() = runTest {
+        val authRepository = FakeAuthRepository(initialSession = null)
+        val viewModel = AuthViewModel(authRepository, FakeVoidingRepository())
+
+        viewModel.signInWithSocial(SocialProvider.KAKAO)
+        advanceUntilIdle()
+        viewModel.handleOAuthBrowserClosed()
+        advanceUntilIdle()
+        viewModel.onEmailChange("user@example.com")
+        viewModel.onPasswordChange("password")
+        viewModel.submit()
+        advanceUntilIdle()
+
+        assertEquals(1, authRepository.cancelPendingSocialSignInCallCount)
+        assertEquals(1, authRepository.signInCallCount)
+        assertTrue(viewModel.uiState.value.isLoggedIn)
+    }
+
+    @Test
+    fun `정상 OAuth callback은 취소로 처리하지 않고 세션을 유지한다`() = runTest {
+        val authRepository = FakeAuthRepository(initialSession = null)
+        val viewModel = AuthViewModel(authRepository, FakeVoidingRepository())
+
+        viewModel.signInWithSocial(SocialProvider.GOOGLE)
+        advanceUntilIdle()
+        viewModel.handleAuthCallback("bladderdiary://auth/callback")
+        advanceUntilIdle()
+
+        assertEquals(1, authRepository.handleAuthCallbackCallCount)
+        assertEquals(0, authRepository.cancelPendingSocialSignInCallCount)
+        assertTrue(viewModel.uiState.value.isLoggedIn)
+        assertTrue(!viewModel.uiState.value.isOAuthLoading)
+    }
+
+    @Test
+    fun `정상 Kakao callback도 취소로 처리하지 않고 세션을 유지한다`() = runTest {
+        val authRepository = FakeAuthRepository(initialSession = null)
+        val viewModel = AuthViewModel(authRepository, FakeVoidingRepository())
+
+        viewModel.signInWithSocial(SocialProvider.KAKAO)
+        advanceUntilIdle()
+        viewModel.handleAuthCallback("bladderdiary://auth/callback")
+        advanceUntilIdle()
+
+        assertEquals(1, authRepository.handleAuthCallbackCallCount)
+        assertTrue(viewModel.uiState.value.isLoggedIn)
+        assertTrue(!viewModel.uiState.value.isOAuthLoading)
+    }
+
+    @Test
+    fun `이전 시도의 늦은 callback은 현재 재시도 상태를 변경하지 않는다`() = runTest {
+        val authRepository = FakeAuthRepository(initialSession = null)
+        val viewModel = AuthViewModel(authRepository, FakeVoidingRepository())
+
+        viewModel.signInWithSocial(SocialProvider.GOOGLE)
+        advanceUntilIdle()
+        viewModel.handleOAuthBrowserClosed()
+        viewModel.signInWithSocial(SocialProvider.GOOGLE)
+        advanceUntilIdle()
+        authRepository.authCallbackResult = Result.success(
+            AuthCallbackResult(type = AuthCallbackType.OAUTH, isIgnored = true)
+        )
+
+        viewModel.handleAuthCallback("bladderdiary://auth/callback")
+        advanceUntilIdle()
+
+        assertTrue(!viewModel.uiState.value.isOAuthLoading)
+        assertEquals(null, viewModel.uiState.value.pendingProvider)
+        assertTrue(!viewModel.uiState.value.isLoggedIn)
+        assertEquals(2, authRepository.cancelPendingSocialSignInCallCount)
+        assertEquals(
+            authRepository.socialAttempts.last().second,
+            authRepository.cancelledAttemptIds.last()
+        )
+        assertEquals(
+            "이전 로그인 응답을 무시했습니다. 다시 시도해주세요.",
+            viewModel.uiState.value.infoMessage
+        )
+    }
+
+    @Test
+    fun `늦은 callback 처리 중 도착한 현재 callback도 이어서 처리한다`() = runTest {
+        val authRepository = FakeAuthRepository(initialSession = null)
+        authRepository.queuedAuthCallbackResults += Result.success(
+            AuthCallbackResult(type = AuthCallbackType.OAUTH, isIgnored = true)
+        )
+        authRepository.queuedAuthCallbackResults += Result.success(
+            AuthCallbackResult(type = AuthCallbackType.OAUTH, userId = "user-1")
+        )
+        val viewModel = AuthViewModel(authRepository, FakeVoidingRepository())
+
+        viewModel.signInWithSocial(SocialProvider.GOOGLE)
+        advanceUntilIdle()
+        viewModel.handleAuthCallback("bladderdiary://auth/callback?oauth_attempt_id=old")
+        viewModel.handleAuthCallback("bladderdiary://auth/callback?oauth_attempt_id=current")
+        advanceUntilIdle()
+
+        assertEquals(2, authRepository.handleAuthCallbackCallCount)
+        assertTrue(viewModel.uiState.value.isLoggedIn)
+        assertTrue(!viewModel.uiState.value.isOAuthLoading)
+        assertTrue(!viewModel.uiState.value.isCallbackLoading)
+    }
+
+    @Test
+    fun `OAuth 실패 callback은 취소 안내와 구분한다`() = runTest {
+        val authRepository = FakeAuthRepository(initialSession = null)
+        authRepository.authCallbackResult = Result.failure(
+            SupabaseAuthException(400, "access_denied")
+        )
+        val viewModel = AuthViewModel(authRepository, FakeVoidingRepository())
+
+        viewModel.signInWithSocial(SocialProvider.KAKAO)
+        advanceUntilIdle()
+        viewModel.handleAuthCallback("bladderdiary://auth/callback")
+        advanceUntilIdle()
+
+        assertTrue(!viewModel.uiState.value.isOAuthLoading)
+        assertEquals(null, viewModel.uiState.value.infoMessage)
+        assertEquals(
+            "소셜 로그인 처리에 실패했습니다. 다시 시도해주세요.",
+            viewModel.uiState.value.oauthErrorMessage
+        )
+    }
+
+    @Test
+    fun `활성 OAuth 시도가 없어도 저장소의 pending 시도를 정리한다`() = runTest {
+        val authRepository = FakeAuthRepository(initialSession = null)
+        val viewModel = AuthViewModel(authRepository, FakeVoidingRepository())
+
+        viewModel.handleOAuthBrowserClosed()
+        advanceUntilIdle()
+
+        assertEquals(1, authRepository.cancelPendingSocialSignInCallCount)
+        assertEquals(listOf<String?>(null), authRepository.cancelledAttemptIds)
+        assertEquals(AuthUiState(), viewModel.uiState.value)
+    }
+
+    @Test
     fun `회원탈퇴 성공 시 저장소를 호출하고 로그아웃 상태가 된다`() = runTest {
         val authRepository = FakeAuthRepository(
             initialSession = UserSession(
@@ -307,7 +487,7 @@ class AuthViewModelTest {
     }
 
     @Test
-    fun `비밀번호 복구 callback은 새 비밀번호 화면으로 한 번만 이동한다`() = runTest {
+    fun `연이어 도착한 callback을 버리지 않고 순서대로 처리한다`() = runTest {
         val authRepository = FakeAuthRepository(initialSession = null)
         authRepository.authCallbackResult = Result.success(
             AuthCallbackResult(AuthCallbackType.PASSWORD_RECOVERY)
@@ -321,7 +501,7 @@ class AuthViewModelTest {
         authRepository.callbackGate?.complete(Unit)
         advanceUntilIdle()
 
-        assertEquals(1, authRepository.handleAuthCallbackCallCount)
+        assertEquals(2, authRepository.handleAuthCallbackCallCount)
         assertEquals(AuthScreenMode.RESET_PASSWORD, viewModel.uiState.value.screenMode)
         assertTrue(!viewModel.uiState.value.isLoggedIn)
     }
@@ -351,6 +531,9 @@ private class FakeAuthRepository(initialSession: UserSession?) : AuthRepository 
     var requestPasswordResetCallCount: Int = 0
     var updatePasswordCallCount: Int = 0
     var handleAuthCallbackCallCount: Int = 0
+    var cancelPendingSocialSignInCallCount: Int = 0
+    val socialAttempts = mutableListOf<Pair<SocialProvider, String>>()
+    val cancelledAttemptIds = mutableListOf<String?>()
     var lastSignInEmail: String? = null
     var signInGate: CompletableDeferred<Unit>? = null
     var resendGate: CompletableDeferred<Unit>? = null
@@ -365,6 +548,7 @@ private class FakeAuthRepository(initialSession: UserSession?) : AuthRepository 
     var authCallbackResult: Result<AuthCallbackResult> = Result.success(
         AuthCallbackResult(AuthCallbackType.OAUTH, "user-1")
     )
+    val queuedAuthCallbackResults = mutableListOf<Result<AuthCallbackResult>>()
 
     override val sessionFlow: Flow<UserSession?> = sessionState
 
@@ -402,8 +586,18 @@ private class FakeAuthRepository(initialSession: UserSession?) : AuthRepository 
         return updatePasswordResult
     }
 
-    override suspend fun signInWithSocial(provider: SocialProvider): Result<Unit> {
+    override suspend fun signInWithSocial(
+        provider: SocialProvider,
+        attemptId: String
+    ): Result<Unit> {
         signInWithSocialCallCount += 1
+        socialAttempts += provider to attemptId
+        return Result.success(Unit)
+    }
+
+    override suspend fun cancelPendingSocialSignIn(attemptId: String?): Result<Unit> {
+        cancelPendingSocialSignInCallCount += 1
+        cancelledAttemptIds += attemptId
         return Result.success(Unit)
     }
 
@@ -415,12 +609,18 @@ private class FakeAuthRepository(initialSession: UserSession?) : AuthRepository 
     override suspend fun handleAuthCallback(callbackUrl: String): Result<AuthCallbackResult> {
         handleAuthCallbackCallCount += 1
         callbackGate?.await()
-        if (authCallbackResult.getOrNull()?.type != AuthCallbackType.PASSWORD_RECOVERY &&
-            authCallbackResult.isSuccess
+        val result = if (queuedAuthCallbackResults.isEmpty()) {
+            authCallbackResult
+        } else {
+            queuedAuthCallbackResults.removeAt(0)
+        }
+        if (result.getOrNull()?.type != AuthCallbackType.PASSWORD_RECOVERY &&
+            result.getOrNull()?.isIgnored != true &&
+            result.isSuccess
         ) {
             sessionState.value = UserSession("user-1", "access", "refresh")
         }
-        return authCallbackResult
+        return result
     }
 
     override suspend fun signOut() {

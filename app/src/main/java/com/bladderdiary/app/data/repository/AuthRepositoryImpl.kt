@@ -7,11 +7,14 @@ import com.bladderdiary.app.data.backup.BackupDekStore
 import com.bladderdiary.app.data.backup.BackupPreferenceStore
 import com.bladderdiary.app.data.local.AppDatabase
 import com.bladderdiary.app.data.local.CloudSyncPreferenceStore
+import com.bladderdiary.app.data.remote.PendingOAuthAttempt
 import com.bladderdiary.app.data.remote.PinStoreDataSource
 import com.bladderdiary.app.data.remote.SessionStore
 import com.bladderdiary.app.data.remote.SupabaseApi
 import com.bladderdiary.app.data.remote.SupabaseAuthClient
+import com.bladderdiary.app.data.remote.SupabaseAuthException
 import com.bladderdiary.app.data.remote.dto.AccountDeletionRequestDto
+import com.bladderdiary.app.data.remote.parseAuthCallbackEnvelope
 import com.bladderdiary.app.data.remote.resolveProvider
 import com.bladderdiary.app.data.remote.safeTypeName
 import com.bladderdiary.app.data.security.E2eeLocalKeyStoreDataSource
@@ -49,6 +52,8 @@ class AuthRepositoryImpl(
 ) : AuthRepository {
     override val sessionFlow: Flow<UserSession?> = sessionStore.sessionFlow
     private val refreshMutex = Mutex()
+    private val oauthAttemptMutex = Mutex()
+    private val sessionMutationMutex = Mutex()
     private var pendingRecoverySession: UserSession? = null
 
     override suspend fun signUp(email: String, password: String): Result<SignUpResult> =
@@ -106,38 +111,68 @@ class AuthRepositoryImpl(
         AuthResult(userId = persistedSession.userId)
     }
 
-    override suspend fun signInWithSocial(provider: SocialProvider): Result<Unit> = runCatching {
-        sessionStore.savePendingOAuthProvider(provider.providerKey)
-        val authUri = Uri.parse(authClient.buildOAuthSignInUrl(provider))
-        val customTabsIntent = CustomTabsIntent.Builder().build()
-        customTabsIntent.intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (isChromeAvailable()) {
-            customTabsIntent.intent.setPackage(CHROME_PACKAGE)
+    override suspend fun signInWithSocial(
+        provider: SocialProvider,
+        attemptId: String
+    ): Result<Unit> = oauthAttemptMutex.withLock {
+        runCatching {
+            sessionStore.savePendingOAuthAttempt(provider.providerKey, attemptId)
+            val authUri = Uri.parse(authClient.buildOAuthSignInUrl(provider, attemptId))
+            val customTabsIntent = CustomTabsIntent.Builder().build()
+            customTabsIntent.intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (isChromeAvailable()) {
+                customTabsIntent.intent.setPackage(CHROME_PACKAGE)
+            }
+            customTabsIntent.launchUrl(appContext, authUri)
+        }.onFailure {
+            sessionStore.clearPendingOAuthAttempt(attemptId)
         }
-        customTabsIntent.launchUrl(appContext, authUri)
-    }.onFailure {
-        sessionStore.clearPendingOAuthProvider()
     }
 
-    override suspend fun handleAuthCallback(callbackUrl: String): Result<AuthCallbackResult> =
-        runCatching {
-            val pendingProvider = sessionStore.getPendingOAuthProvider()
-            val callback = authClient.createSessionFromCallback(
-                callbackUrl = callbackUrl,
-                fallbackProvider = pendingProvider
-            )
-            if (callback.type == AuthCallbackType.PASSWORD_RECOVERY) {
-                pendingRecoverySession = callback.session
-                AuthCallbackResult(type = callback.type)
-            } else {
-                val persistedSession = persistApprovedSession(callback.session)
-                AuthCallbackResult(
-                    type = callback.type,
-                    userId = persistedSession.userId
-                )
+    override suspend fun cancelPendingSocialSignIn(attemptId: String?): Result<Unit> =
+        oauthAttemptMutex.withLock {
+            runCatching {
+                sessionStore.clearPendingOAuthAttempt(attemptId)
             }
-        }.also {
-            sessionStore.clearPendingOAuthProvider()
+        }
+
+    override suspend fun handleAuthCallback(callbackUrl: String): Result<AuthCallbackResult> =
+        oauthAttemptMutex.withLock {
+            runCatching {
+                val envelope = parseAuthCallbackEnvelope(callbackUrl)
+                if (envelope.type == AuthCallbackType.OAUTH) {
+                    val pendingAttempt = sessionStore.getPendingOAuthAttempt()
+                    val hasActiveSession = getSession() != null
+                    val validationFailure = runCatching {
+                        validateOAuthCallbackAttempt(
+                            pendingAttempt = pendingAttempt,
+                            callbackAttemptId = envelope.oauthAttemptId,
+                            hasActiveSession = hasActiveSession
+                        )
+                    }.exceptionOrNull()
+                    if (validationFailure != null) {
+                        return@runCatching AuthCallbackResult(
+                            type = AuthCallbackType.OAUTH,
+                            isIgnored = true
+                        )
+                    }
+
+                    checkNotNull(pendingAttempt)
+                    try {
+                        processAuthCallback(
+                            callbackUrl = callbackUrl,
+                            fallbackProvider = pendingAttempt.provider
+                        )
+                    } finally {
+                        sessionStore.clearPendingOAuthAttempt(pendingAttempt.attemptId)
+                    }
+                } else {
+                    processAuthCallback(
+                        callbackUrl = callbackUrl,
+                        fallbackProvider = null
+                    )
+                }
+            }
         }
 
     override suspend fun signOut() {
@@ -208,9 +243,44 @@ class AuthRepositoryImpl(
             }
         }
 
-    private suspend fun persistApprovedSession(session: UserSession): UserSession {
-        sessionStore.save(session)
-        return session
+    private suspend fun persistApprovedSession(session: UserSession): UserSession =
+        sessionMutationMutex.withLock {
+            sessionStore.save(session)
+            session
+        }
+
+    private suspend fun persistCallbackSession(session: UserSession): UserSession =
+        sessionMutationMutex.withLock {
+            ensureNoActiveSession()
+            sessionStore.save(session)
+            session
+        }
+
+    private suspend fun processAuthCallback(
+        callbackUrl: String,
+        fallbackProvider: String?
+    ): AuthCallbackResult {
+        val callback = authClient.createSessionFromCallback(
+            callbackUrl = callbackUrl,
+            fallbackProvider = fallbackProvider
+        )
+        return if (callback.type == AuthCallbackType.PASSWORD_RECOVERY) {
+            ensureNoActiveSession()
+            pendingRecoverySession = callback.session
+            AuthCallbackResult(type = callback.type)
+        } else {
+            val persistedSession = persistCallbackSession(callback.session)
+            AuthCallbackResult(
+                type = callback.type,
+                userId = persistedSession.userId
+            )
+        }
+    }
+
+    private suspend fun ensureNoActiveSession() {
+        if (getSession() != null) {
+            throw SupabaseAuthException(409, "active_session_exists")
+        }
     }
 
     private suspend fun <T> withFreshAccessToken(
@@ -237,6 +307,24 @@ class AuthRepositoryImpl(
 
     companion object {
         private const val CHROME_PACKAGE = "com.android.chrome"
+    }
+}
+
+internal fun validateOAuthCallbackAttempt(
+    pendingAttempt: PendingOAuthAttempt?,
+    callbackAttemptId: String?,
+    hasActiveSession: Boolean
+) {
+    if (hasActiveSession) {
+        throw SupabaseAuthException(409, "active_session_exists")
+    }
+    val expectedAttemptId = pendingAttempt?.attemptId
+        ?.trim()
+        ?.takeIf { it.isNotEmpty() }
+        ?: throw SupabaseAuthException(409, "oauth_attempt_not_active")
+    val actualAttemptId = callbackAttemptId?.trim()?.takeIf { it.isNotEmpty() }
+    if (actualAttemptId != expectedAttemptId) {
+        throw SupabaseAuthException(409, "oauth_attempt_mismatch")
     }
 }
 

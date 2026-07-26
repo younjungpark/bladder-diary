@@ -13,7 +13,9 @@ interface AuthRepository {
         Result.failure(IllegalStateException("비밀번호 찾기를 지원하지 않습니다."))
     suspend fun updatePassword(newPassword: String): Result<AuthResult> =
         Result.failure(IllegalStateException("비밀번호 재설정을 지원하지 않습니다."))
-    suspend fun signInWithSocial(provider: SocialProvider): Result<Unit>
+    suspend fun signInWithSocial(provider: SocialProvider, attemptId: String): Result<Unit>
+    suspend fun cancelPendingSocialSignIn(attemptId: String? = null): Result<Unit> =
+        Result.success(Unit)
     suspend fun handleAuthCallback(callbackUrl: String): Result<AuthCallbackResult> =
         handleOAuthCallback(callbackUrl).map { result ->
             AuthCallbackResult(type = AuthCallbackType.OAUTH, userId = result.userId)

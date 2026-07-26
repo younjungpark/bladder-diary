@@ -31,17 +31,33 @@ class MainActivity : ComponentActivity() {
         emitAuthCallbackIfNeeded(intent)
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (authReturnTracker.onResumed()) {
+            authBrowserClosedChannel.trySend(Unit)
+        }
+    }
+
+    override fun onStop() {
+        authReturnTracker.onStopped(isChangingConfigurations)
+        super.onStop()
+    }
+
     private fun emitAuthCallbackIfNeeded(intent: Intent?) {
         val data = intent?.data ?: return
         if (!data.isCustomSchemeAuthCallback()) return
         val callback = data.toString()
         if (isDuplicateCallback(callback)) return
+        authReturnTracker.onAuthCallbackReceived()
         authCallbackChannel.trySend(callback)
     }
 
     companion object {
+        private val authReturnTracker = AuthReturnTracker()
         private val authCallbackChannel: Channel<String> = Channel(Channel.BUFFERED)
         val authCallbackFlow: Flow<String> = authCallbackChannel.receiveAsFlow()
+        private val authBrowserClosedChannel: Channel<Unit> = Channel(Channel.BUFFERED)
+        val authBrowserClosedFlow: Flow<Unit> = authBrowserClosedChannel.receiveAsFlow()
         private const val AUTH_CALLBACK_DEDUPE_WINDOW_MS = 2_500L
         private var lastCallbackHash: Int? = null
         private var lastCallbackHandledAtMs: Long = 0L
@@ -56,6 +72,28 @@ class MainActivity : ComponentActivity() {
             lastCallbackHandledAtMs = now
             return isDuplicate
         }
+    }
+}
+
+internal class AuthReturnTracker {
+    private var wasStopped = false
+    private var receivedAuthCallback = false
+
+    fun onStopped(isChangingConfigurations: Boolean) {
+        if (isChangingConfigurations) return
+        wasStopped = true
+        receivedAuthCallback = false
+    }
+
+    fun onAuthCallbackReceived() {
+        receivedAuthCallback = true
+    }
+
+    fun onResumed(): Boolean {
+        val returnedWithoutCallback = wasStopped && !receivedAuthCallback
+        wasStopped = false
+        receivedAuthCallback = false
+        return returnedWithoutCallback
     }
 }
 

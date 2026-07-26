@@ -43,12 +43,28 @@ Android 16/API 36 에뮬레이터에서 앱 데이터를 지우지 않는 `adb i
 - [x] 테스트 후 에뮬레이터 화면 크기와 회전 설정을 원래 값으로 복원한다.
 - [x] 최종 실행에서 앱 프로세스가 유지되고 crash/ANR 신호가 없다.
 
+## VC-22 OAuth 취소 회귀
+
+Android 16/API 36 에뮬레이터에서 계정 정보나 callback URL을 기록하지 않고 아래 항목을 확인한다.
+
+- [x] Google 외부 인증 화면을 X로 닫으면 로딩이 해제된다.
+- [x] Google 취소 직후 Google 로그인을 다시 시작할 수 있다.
+- [x] Kakao 외부 인증 화면을 X로 닫으면 로딩이 해제된다.
+- [x] Kakao 취소 직후 Kakao 로그인을 다시 시작할 수 있다.
+- [x] 취소 후 이메일 로그인 화면을 조작할 수 있다.
+- [x] 외부 인증 중 홈/최근 앱을 거쳐 앱으로 복귀해도 고착되지 않는다.
+- [x] 외부 인증 화면이 열린 상태에서 회전한 뒤 X로 닫아도 로그인 수단이 정상 표시되고 새 인증 시도를 시작할 수 있다.
+- [x] 정상 callback과 인증 실패 callback은 단위 테스트로 취소 복귀와 구분된다.
+- [x] 검증 중 callback URL, token, 이메일이 로그에 남지 않는다.
+
+2026-07-26 `Medium_Phone_API_36.1`(Android 16, API 36)에서 최신 debug APK를 데이터 삭제 없이 덮어 설치해 Google/Kakao 각각 X 취소와 즉시 재시도, 이메일 입력 포커스, 홈 화면을 거친 앱 복귀, 외부 인증 중 가로 회전 후 X 복귀를 확인했다. 회전 설정은 검증 후 원래 세로 설정으로 복원했고 앱 프로세스에서 crash/ANR이 없었다. 실제 계정 입력이 필요한 최종 제공자 인증은 수행하지 않았으며, 정상 Google/Kakao callback은 단위 테스트로, 운영 Supabase의 시도 ID 왕복은 자격 증명 없는 오류 callback probe로 검증했다. 앱 프로세스 로그에서 callback URL, OAuth 시도 ID, token 키, 이메일 형태가 검출되지 않았다.
+
 ## Release AAB 및 Play 내부 테스트
 
 Release AAB는 `app/build/outputs/bundle/release/app-release.aab`에 생성한다. 업로드 전 아래 값을 다시 확인한다.
 
 - application ID: `com.chausoft.bladderdiary`
-- versionCode: `20`
+- versionCode: `21`
 - versionName: `1.0.6`
 - minSdk: `26`
 - targetSdk: `36`
@@ -56,7 +72,7 @@ Release AAB는 `app/build/outputs/bundle/release/app-release.aab`에 생성한�
 
 Play Console 내부 테스트 트랙에 AAB를 업로드한 뒤 API 36 인식 여부와 정책 차단 메시지 유무를 확인한다. 업로드와 제출은 외부 변경이므로 저장소 검증과 분리해 진행한다.
 
-2026-07-26 Play Console 내부 테스트 사전 점검 결과:
+2026-07-26 VC-21 `versionCode=20` Play Console 내부 테스트 사전 점검 결과:
 
 - [x] `versionCode=20`, `versionName=1.0.6` App Bundle 업로드
 - [x] Play Console에서 최소 API 26, 타겟 SDK 36 인식
@@ -65,4 +81,15 @@ Play Console 내부 테스트 트랙에 AAB를 업로드한 뒤 API 36 인식 �
 - [x] API 수준 또는 정책 관련 차단 오류 없음
 - [x] 미리보기 경고는 테스터 미지정, 가독화 파일 미첨부, 네이티브 디버그 기호 미첨부 3건으로 확인
 
-내부 테스트의 `저장 및 출시`는 즉시 게시되는 별도 외부 변경이므로 사전 점검 범위에서 실행하지 않는다.
+2026-07-26 VC-22 `versionCode=21` Play Console 내부 테스트 초안 결과:
+
+- [x] 기존 `배뇨일기 - Bladder Diary`(`com.chausoft.bladderdiary`) 앱의 내부 테스트 초안에 `versionCode=21`, `versionName=1.0.6` App Bundle 연결
+- [x] 초안에서 `versionCode=20` 연결만 제거하고 App Bundle 라이브러리 기록은 유지
+- [x] Play Console에서 최소 API 26, 타겟 SDK 36 인식
+- [x] App Bundle 세부정보에서 16KB 메모리 페이지 크기 지원 인식
+- [x] 출시명 `21 (1.0.6)`과 Google/Kakao 로그인 취소 복구를 설명하는 한국어 출시 노트 저장
+- [x] API 수준 또는 정책 관련 차단 오류 없음
+- [x] 미리보기 경고는 테스터 미지정, 가독화 파일 미첨부, 네이티브 디버그 기호 미첨부 3건으로 확인
+- [x] 최종 `저장 및 출시`는 실행하지 않고 사용자 확인 대기
+
+내부 테스트의 `저장 및 출시`는 즉시 게시되는 별도 외부 변경이므로 명시적인 최종 확인 전에는 실행하지 않는다.

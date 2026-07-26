@@ -76,6 +76,8 @@ Email/Google/Kakao provider는 Supabase Auth Providers에서 활성화한다. Pr
 
 URL Configuration에서는 Site URL을 실제 운영 안내 페이지 또는 운영 웹 URL로 지정하고, Redirect URLs에 정확한 `bladderdiary://auth/callback`을 등록한다. Site URL을 기본 `localhost`로 두지 않는다. 앱은 signup, resend, recover 요청마다 `redirect_to`를 명시한다.
 
+Redirect URLs 등록값은 base URI로 유지하고 OAuth authorize 요청에서만 불투명한 `oauth_attempt_id` 쿼리를 붙인다. 2026-07-26 운영 설정의 안전한 오류 callback probe에서 base URI와 쿼리 변형이 모두 허용되고 시도 ID가 앱 callback까지 왕복하는 것을 확인했으며, 운영 URL 설정을 바꾸면 이 probe를 다시 수행한다.
+
 ## SMTP와 발송 보호
 
 - Supabase 기본 SMTP는 개발 확인용 best-effort 서비스다. 운영 사용자는 Custom SMTP를 기준으로 준비한다.
@@ -154,6 +156,10 @@ pathPrefix: /callback
 ```
 
 인증 복귀 안정성을 위해 `MainActivity`는 cold start와 실행 중 `onNewIntent`에서 딥링크를 받아야 하며 동일 콜백 중복 처리를 막는다. callback URL 전체와 fragment token은 로그에 남기지 않는다.
+
+앱은 Google/Kakao 로그인을 시작할 때 제공자와 무작위 OAuth 시도 ID를 함께 기록하고, `redirect_to`의 `oauth_attempt_id` 쿼리로 같은 ID를 callback까지 왕복시킨다. 이 ID는 자격 증명으로 사용하지 않지만 callback URL 전체와 함께 로그에 남기지 않는다. 외부 인증 화면을 닫아 callback 없이 앱으로 복귀하면 이를 취소로 판별해 진행 상태와 해당 pending 시도만 해제한다. Activity나 ViewModel이 재생성되어 메모리의 시도 ID가 없어도 callback 없는 복귀에서는 저장소의 pending 시도를 정리한다. 화면 회전은 구성 변경으로 구분해 취소로 처리하지 않으며, 정상 callback이 포함된 복귀는 취소 이벤트보다 우선한다.
+
+OAuth callback은 활성 pending 시도가 있고 callback의 시도 ID가 일치하며 기존 정상 세션이 없을 때만 세션으로 저장한다. 정리 작업도 같은 ID가 여전히 pending일 때만 수행한다. 취소되거나 이미 소비된 시도의 늦은 callback, 이전 시도의 인증 실패, 정상 세션 이후 중복 callback은 현재 세션으로 저장하지 않는다. 늦은 callback이 새 외부 인증보다 먼저 앱을 foreground하면 현재 인증 화면이 더 이상 전면에 있지 않으므로 로딩과 pending 시도를 안전하게 정리해 즉시 재시도할 수 있게 한다. 이미 연이어 도착한 현재 callback은 순서대로 처리해 버리지 않는다. 로그인 제공자 판별은 identity linking으로 달라질 수 있는 사용자 메타데이터가 아니라 시도 ID 검증과 분리한다. 이메일 확인과 비밀번호 복구 callback 종류 구분은 기존 계약을 유지한다.
 
 ## 새 패키지명 전환 영향
 

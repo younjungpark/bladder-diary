@@ -21,12 +21,23 @@ import java.net.URI
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 
-data class AuthCallbackSession(val type: AuthCallbackType, val session: UserSession)
+data class AuthCallbackSession(
+    val type: AuthCallbackType,
+    val session: UserSession,
+    val oauthAttemptId: String?
+)
 
 internal data class AuthCallbackParameters(
     val type: AuthCallbackType,
     val accessToken: String,
-    val refreshToken: String
+    val refreshToken: String,
+    val oauthAttemptId: String?
+)
+
+internal data class AuthCallbackEnvelope(
+    val type: AuthCallbackType,
+    val oauthAttemptId: String?,
+    val errorCode: String?
 )
 
 @OptIn(ExperimentalSerializationApi::class)
@@ -46,10 +57,10 @@ class SupabaseAuthClient {
         }
     }
 
-    fun buildOAuthSignInUrl(provider: SocialProvider): String =
+    fun buildOAuthSignInUrl(provider: SocialProvider, attemptId: String): String =
         URLBuilder("$baseUrl/auth/v1/authorize").apply {
             parameters.append("provider", provider.providerKey)
-            parameters.append("redirect_to", redirectUri)
+            parameters.append("redirect_to", buildOAuthRedirectUri(redirectUri, attemptId))
         }.buildString()
 
     suspend fun createSessionFromCallback(
@@ -61,6 +72,7 @@ class SupabaseAuthClient {
 
         return AuthCallbackSession(
             type = parameters.type,
+            oauthAttemptId = parameters.oauthAttemptId,
             session = UserSession(
                 userId = user.id,
                 accessToken = parameters.accessToken,
@@ -91,6 +103,26 @@ class SupabaseAuthClient {
 }
 
 internal fun parseAuthCallback(callbackUrl: String): AuthCallbackParameters {
+    val envelope = parseAuthCallbackEnvelope(callbackUrl)
+    val uri = runCatching { URI(callbackUrl) }
+        .getOrElse { throw SupabaseAuthException(400, "invalid_callback") }
+    val fragmentMap = uri.rawFragment.toParameterMap()
+    val queryMap = uri.rawQuery.toParameterMap()
+    if (!envelope.errorCode.isNullOrBlank()) {
+        throw SupabaseAuthException(400, envelope.errorCode)
+    }
+    val accessToken = fragmentMap["access_token"] ?: queryMap["access_token"]
+        ?: throw SupabaseAuthException(400, "missing_access_token")
+    val refreshToken = fragmentMap["refresh_token"] ?: queryMap["refresh_token"].orEmpty()
+    return AuthCallbackParameters(
+        type = envelope.type,
+        accessToken = accessToken,
+        refreshToken = refreshToken,
+        oauthAttemptId = envelope.oauthAttemptId
+    )
+}
+
+internal fun parseAuthCallbackEnvelope(callbackUrl: String): AuthCallbackEnvelope {
     val uri = runCatching { URI(callbackUrl) }
         .getOrElse { throw SupabaseAuthException(400, "invalid_callback") }
     if (!uri.scheme.equals("bladderdiary", ignoreCase = true) ||
@@ -102,22 +134,30 @@ internal fun parseAuthCallback(callbackUrl: String): AuthCallbackParameters {
 
     val fragmentMap = uri.rawFragment.toParameterMap()
     val queryMap = uri.rawQuery.toParameterMap()
-    val error = fragmentMap["error"] ?: queryMap["error"]
-    if (!error.isNullOrBlank()) {
-        throw SupabaseAuthException(400, error)
-    }
-
     val callbackType = when (val type = fragmentMap["type"] ?: queryMap["type"]) {
         null, "" -> AuthCallbackType.OAUTH
         "signup" -> AuthCallbackType.EMAIL_CONFIRMATION
         "recovery" -> AuthCallbackType.PASSWORD_RECOVERY
         else -> throw SupabaseAuthException(400, "unsupported_callback_type:$type")
     }
-    val accessToken = fragmentMap["access_token"] ?: queryMap["access_token"]
-        ?: throw SupabaseAuthException(400, "missing_access_token")
-    val refreshToken = fragmentMap["refresh_token"] ?: queryMap["refresh_token"].orEmpty()
-    return AuthCallbackParameters(callbackType, accessToken, refreshToken)
+    return AuthCallbackEnvelope(
+        type = callbackType,
+        oauthAttemptId = (
+            fragmentMap[OAUTH_ATTEMPT_ID_PARAMETER]
+                ?: queryMap[OAUTH_ATTEMPT_ID_PARAMETER]
+            )?.trim()?.takeIf { it.isNotEmpty() },
+        errorCode = (fragmentMap["error"] ?: queryMap["error"])
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+    )
 }
+
+internal fun buildOAuthRedirectUri(redirectUri: String, attemptId: String): String =
+    URLBuilder(redirectUri).apply {
+        parameters.append(OAUTH_ATTEMPT_ID_PARAMETER, attemptId)
+    }.buildString()
+
+private const val OAUTH_ATTEMPT_ID_PARAMETER = "oauth_attempt_id"
 
 internal fun resolveProvider(preferredProvider: String?, fallbackProvider: String?): String? {
     val normalizedPreferred = preferredProvider?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
