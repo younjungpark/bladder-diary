@@ -58,7 +58,7 @@ app/src/main/java/com/bladderdiary/app
 
 - Android Studio 최신 안정 버전 권장
 - JDK 17
-- Android SDK 35
+- Android SDK 36.1
 - 최소 SDK 26
 
 ## 시작하기

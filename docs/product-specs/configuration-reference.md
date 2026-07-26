@@ -3,7 +3,11 @@
 ## 개발 환경
 
 - JDK 17
-- Android SDK 35
+- Android SDK 36.1
+- Android Gradle Plugin 8.13.2
+- Gradle 8.13
+- `compileSdk`: Android 16 QPR2 SDK 36.1
+- `targetSdk`: Android 16 API 36
 - Android Studio 최신 안정 버전 권장
 
 ## `local.properties`

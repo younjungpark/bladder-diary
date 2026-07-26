@@ -9,7 +9,11 @@ plugins {
 
 android {
     namespace = "com.bladderdiary.app"
-    compileSdk = 35
+    compileSdk {
+        version = release(36) {
+            minorApiLevel = 1
+        }
+    }
 
     val localProps = Properties()
     val localPropsFile = rootProject.file("local.properties")
@@ -20,8 +24,8 @@ android {
     defaultConfig {
         applicationId = "com.chausoft.bladderdiary"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 19
+        targetSdk = 36
+        versionCode = 20
         versionName = "1.0.6"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

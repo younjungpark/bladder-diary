@@ -15,6 +15,8 @@
   Google Drive 암호화 백업/복원 수동 QA와 릴리즈 OAuth 검증 기록
 - `email-auth-qa.md`
   이메일 회원가입·확인·로그인·비밀번호 재설정과 callback 수동 QA
+- `android-16-qa.md`
+  Android 16 대상 빌드와 edge-to-edge, 뒤로가기, 회전, 대화면 수동 QA
 
 ## 함께 보는 문서
 
