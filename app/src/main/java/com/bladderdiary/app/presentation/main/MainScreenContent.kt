@@ -27,6 +27,7 @@ import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.WaterDrop
@@ -51,6 +52,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -99,6 +102,9 @@ internal fun MainContent(
                     palette = palette,
                     dailyVolumeMl = state.dailyVolumeMl ?: 0,
                     dailyCount = state.dailyCount,
+                    nocturiaCount = remember(state.events) {
+                        state.events.count { it.isNocturia }
+                    },
                     averageIntervalMillis = remember(state.events) {
                         state.events.sortedByDescending { it.voidedAtEpochMs }
                             .toAverageIntervalMillis()
@@ -252,17 +258,27 @@ private fun HeroDateCard(
 }
 
 @Composable
-private fun SummarySection(
+internal fun SummarySection(
     palette: HomePalette,
     dailyVolumeMl: Int,
     dailyCount: Int,
+    nocturiaCount: Int,
     averageIntervalMillis: Long?,
     compact: Boolean
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SectionHeader(
             title = "오늘의 요약",
-            palette = palette
+            palette = palette,
+            action = {
+                if (nocturiaCount > 0) {
+                    NocturiaSummaryBadge(
+                        palette = palette,
+                        count = nocturiaCount,
+                        compact = compact
+                    )
+                }
+            }
         )
 
         Row(
@@ -295,6 +311,44 @@ private fun SummarySection(
                 value = averageIntervalMillis.toMetricValue(),
                 unit = null,
                 compact = compact
+            )
+        }
+    }
+}
+
+@Composable
+private fun NocturiaSummaryBadge(palette: HomePalette, count: Int, compact: Boolean) {
+    val label = "야간뇨 ${count}회"
+    Surface(
+        color = palette.surfaceTint,
+        shape = RoundedCornerShape(999.dp),
+        modifier = Modifier.clearAndSetSemantics {
+            contentDescription = label
+        }
+    ) {
+        Row(
+            modifier = Modifier.padding(
+                horizontal = if (compact) 8.dp else 10.dp,
+                vertical = 5.dp
+            ),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Default.DarkMode,
+                contentDescription = null,
+                tint = palette.primaryStrong,
+                modifier = Modifier.size(if (compact) 13.dp else 14.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = if (compact) 10.5.sp else 11.5.sp,
+                    lineHeight = if (compact) 12.sp else 14.sp
+                ),
+                color = palette.primaryStrong,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
             )
         }
     }
