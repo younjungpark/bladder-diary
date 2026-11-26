@@ -15,6 +15,7 @@ import com.bladderdiary.app.data.drive.KtorDriveBackupFileClient
 import com.bladderdiary.app.data.local.AppDatabase
 import com.bladderdiary.app.data.local.CloudDataNoticeStore
 import com.bladderdiary.app.data.local.CloudSyncPreferenceStore
+import com.bladderdiary.app.data.local.RecordEditorPreferenceStore
 import com.bladderdiary.app.data.remote.AndroidNetworkStatusProvider
 import com.bladderdiary.app.data.remote.PinStore
 import com.bladderdiary.app.data.remote.SessionStore
@@ -53,6 +54,7 @@ object AppGraph {
     private lateinit var backupScheduler: BackupScheduler
     private lateinit var e2eeLocalKeyStore: E2eeLocalKeyStore
     private lateinit var cloudSyncPreferenceStore: CloudSyncPreferenceStore
+    private lateinit var recordEditorPreferenceStore: RecordEditorPreferenceStore
     private lateinit var backupDekStore: BackupDekStore
     private lateinit var backupPreferenceStore: BackupPreferenceStore
 
@@ -127,6 +129,7 @@ object AppGraph {
         voidingPdfExporter = AndroidVoidingPdfExporter(context.applicationContext)
         cloudDataNoticeStore = CloudDataNoticeStore(context.applicationContext)
         cloudSyncPreferenceStore = CloudSyncPreferenceStore(context.applicationContext)
+        recordEditorPreferenceStore = RecordEditorPreferenceStore(context.applicationContext)
         backupDekStore = AndroidBackupDekStore(context.applicationContext)
         backupPreferenceStore = BackupPreferenceStore(context.applicationContext)
         backupEngine = BackupEngine(
@@ -145,6 +148,7 @@ object AppGraph {
             localKeyStore = e2eeLocalKeyStore,
             syncScheduler = syncScheduler,
             cloudSyncPreferenceStore = cloudSyncPreferenceStore,
+            recordEditorPreferenceStore = recordEditorPreferenceStore,
             backupScheduler = backupScheduler,
             backupDekStore = backupDekStore,
             backupPreferenceStore = backupPreferenceStore,
@@ -172,7 +176,8 @@ object AppGraph {
             syncScheduler = syncScheduler,
             backupScheduler = backupScheduler,
             e2eeRepository = e2eeRepository,
-            cloudSyncPreferenceStore = cloudSyncPreferenceStore
+            cloudSyncPreferenceStore = cloudSyncPreferenceStore,
+            recordEditorPreferenceStore = recordEditorPreferenceStore
         )
         lockRepository = LockRepositoryImpl(
             authRepository = authRepository,

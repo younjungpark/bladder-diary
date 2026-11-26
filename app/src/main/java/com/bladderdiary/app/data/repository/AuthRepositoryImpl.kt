@@ -7,6 +7,7 @@ import com.bladderdiary.app.data.backup.BackupDekStore
 import com.bladderdiary.app.data.backup.BackupPreferenceStore
 import com.bladderdiary.app.data.local.AppDatabase
 import com.bladderdiary.app.data.local.CloudSyncPreferenceStore
+import com.bladderdiary.app.data.local.RecordEditorPreferenceDataSource
 import com.bladderdiary.app.data.remote.PendingOAuthAttempt
 import com.bladderdiary.app.data.remote.PinStoreDataSource
 import com.bladderdiary.app.data.remote.SessionStore
@@ -45,6 +46,7 @@ class AuthRepositoryImpl(
     private val localKeyStore: E2eeLocalKeyStoreDataSource,
     private val syncScheduler: SyncScheduler,
     private val cloudSyncPreferenceStore: CloudSyncPreferenceStore,
+    private val recordEditorPreferenceStore: RecordEditorPreferenceDataSource,
     private val backupScheduler: BackupWorkScheduler,
     private val backupDekStore: BackupDekStore,
     private val backupPreferenceStore: BackupPreferenceStore,
@@ -200,6 +202,7 @@ class AuthRepositoryImpl(
                 pinStore.clearUser(session.userId)
                 localKeyStore.clearDek(session.userId)
                 cloudSyncPreferenceStore.clearUser(session.userId)
+                recordEditorPreferenceStore.clearUser(session.userId)
                 backupDekStore.clear(session.userId)
                 backupPreferenceStore.clearUser(session.userId)
                 sessionStore.clearAll()

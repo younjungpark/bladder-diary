@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.bladderdiary.app.data.backup.BackupRestoreMode
 import com.bladderdiary.app.domain.model.BackupRepository
 import com.bladderdiary.app.domain.model.BackupRestorePreview
+import com.bladderdiary.app.domain.model.DEFAULT_URGENCY
 import com.bladderdiary.app.domain.model.VoidingEvent
 import com.bladderdiary.app.domain.model.VoidingRepository
 import com.bladderdiary.app.domain.usecase.AddVoidingEventUseCase
@@ -38,6 +39,7 @@ data class MainUiState(
     val dailyCount: Int = 0,
     val dailyVolumeMl: Int? = null,
     val events: List<VoidingEvent> = emptyList(),
+    val defaultUrgency: Int = DEFAULT_URGENCY,
     val pendingSyncCount: Int = 0,
     val pendingSyncError: String? = null,
     val isSyncing: Boolean = false,
@@ -94,13 +96,23 @@ class MainViewModel(
                     hasCloudSyncChoice = cloudSyncPreference.hasUserChoice
                 )
             }
-            combine(
+            val dailySnapshotFlow = combine(
                 selectedDate,
                 selectedDate.flatMapLatest { date -> getDailyEventsUseCase(date) },
-                selectedDate.flatMapLatest { date -> getDailyCountUseCase(date) },
+                selectedDate.flatMapLatest { date -> getDailyCountUseCase(date) }
+            ) { date, events, count ->
+                DailyUiSnapshot(
+                    selectedDate = date,
+                    events = events,
+                    dailyCount = count
+                )
+            }
+            combine(
+                dailySnapshotFlow,
                 syncStateFlow,
-                backupRepository.observeState()
-            ) { date, events, count, syncState, backupState ->
+                backupRepository.observeState(),
+                voidingRepository.observeDefaultUrgency()
+            ) { dailySnapshot, syncState, backupState, defaultUrgency ->
                 val currentState = _uiState.value
                 val shouldShowRestoreCloudUploadNotice =
                     currentState.shouldShowRestoreCloudUploadNotice &&
@@ -110,12 +122,13 @@ class MainViewModel(
                                 syncState.isSyncing
                             )
                 MainUiState(
-                    selectedDate = date,
-                    events = events,
-                    dailyCount = count,
-                    dailyVolumeMl = events.mapNotNull { it.volumeMl }
+                    selectedDate = dailySnapshot.selectedDate,
+                    events = dailySnapshot.events,
+                    dailyCount = dailySnapshot.dailyCount,
+                    dailyVolumeMl = dailySnapshot.events.mapNotNull { it.volumeMl }
                         .takeIf { it.isNotEmpty() }
                         ?.sum(),
+                    defaultUrgency = defaultUrgency.coerceIn(1, 5),
                     pendingSyncCount = syncState.pendingSyncCount,
                     pendingSyncError = syncState.pendingSyncError,
                     isSyncing = syncState.isSyncing,
@@ -621,6 +634,12 @@ class MainViewModel(
         }
     }
 }
+
+private data class DailyUiSnapshot(
+    val selectedDate: kotlinx.datetime.LocalDate,
+    val events: List<VoidingEvent>,
+    val dailyCount: Int
+)
 
 private data class SyncUiSnapshot(
     val pendingSyncCount: Int,

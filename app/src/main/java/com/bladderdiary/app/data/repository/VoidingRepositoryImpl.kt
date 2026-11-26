@@ -3,6 +3,7 @@ package com.bladderdiary.app.data.repository
 import androidx.room.withTransaction
 import com.bladderdiary.app.data.local.AppDatabase
 import com.bladderdiary.app.data.local.CloudSyncPreferenceStore
+import com.bladderdiary.app.data.local.RecordEditorPreferenceDataSource
 import com.bladderdiary.app.data.local.SyncQueueEntity
 import com.bladderdiary.app.data.local.VoidingEventEntity
 import com.bladderdiary.app.data.remote.SupabaseApi
@@ -11,6 +12,7 @@ import com.bladderdiary.app.data.security.MemoEncryptionScheme
 import com.bladderdiary.app.data.security.RecordEncryptionScheme
 import com.bladderdiary.app.domain.model.AuthRepository
 import com.bladderdiary.app.domain.model.CloudSyncPreference
+import com.bladderdiary.app.domain.model.DEFAULT_URGENCY
 import com.bladderdiary.app.domain.model.E2eeRepository
 import com.bladderdiary.app.domain.model.SyncAction
 import com.bladderdiary.app.domain.model.SyncReport
@@ -22,6 +24,7 @@ import com.bladderdiary.app.worker.SyncScheduler
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -45,7 +48,8 @@ class VoidingRepositoryImpl(
     private val syncScheduler: SyncScheduler,
     private val backupScheduler: BackupWorkScheduler,
     private val e2eeRepository: E2eeRepository,
-    private val cloudSyncPreferenceStore: CloudSyncPreferenceStore
+    private val cloudSyncPreferenceStore: CloudSyncPreferenceStore,
+    private val recordEditorPreferenceStore: RecordEditorPreferenceDataSource
 ) : VoidingRepository {
     private companion object {
         const val TAG = "VoidingRepository"
@@ -212,6 +216,24 @@ class VoidingRepositoryImpl(
                 flowOf(CloudSyncPreference(hasUserChoice = true))
             } else {
                 cloudSyncPreferenceStore.observe(session.userId)
+            }
+        }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    override fun observeDefaultUrgency(): Flow<Int> =
+        authRepository.sessionFlow.flatMapLatest { session ->
+            if (session == null) {
+                flowOf(DEFAULT_URGENCY)
+            } else {
+                combine(
+                    recordEditorPreferenceStore.observeLastUrgency(session.userId),
+                    eventDao.observeLatestUrgency(session.userId)
+                ) { savedUrgency, latestEventUrgency ->
+                    resolveDefaultUrgency(
+                        savedUrgency = savedUrgency,
+                        latestEventUrgency = latestEventUrgency
+                    )
+                }
             }
         }
 
@@ -596,6 +618,9 @@ class VoidingRepositoryImpl(
             eventDao.upsert(event)
             queueDao.upsert(queueItem)
         }
+        runCatching {
+            recordEditorPreferenceStore.saveLastUrgency(userId, urgency)
+        }
     }
 
     private suspend fun syncNowOrSchedule() {
@@ -868,6 +893,11 @@ private fun Throwable?.isJwtExpired(): Boolean {
 private fun Int?.normalizedVolumeMl(): Int? = this?.takeIf { it > 0 }
 
 private fun Int?.normalizedUrgency(): Int? = this?.takeIf { it in 1..5 }
+
+internal fun resolveDefaultUrgency(savedUrgency: Int?, latestEventUrgency: Int?): Int =
+    savedUrgency.normalizedUrgency()
+        ?: latestEventUrgency.normalizedUrgency()
+        ?: DEFAULT_URGENCY
 
 private fun SyncState.hasLocalSyncWork(): Boolean = this == SyncState.PENDING_CREATE ||
     this == SyncState.PENDING_DELETE ||

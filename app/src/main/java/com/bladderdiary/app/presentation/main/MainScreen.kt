@@ -33,6 +33,7 @@ import com.bladderdiary.app.data.backup.BACKUP_FILE_EXTENSION
 import com.bladderdiary.app.data.backup.BackupRestoreMode
 import com.bladderdiary.app.data.drive.DriveAuthorizationClient
 import com.bladderdiary.app.data.drive.DriveAuthorizationResult
+import com.bladderdiary.app.domain.model.DEFAULT_URGENCY
 import com.bladderdiary.app.domain.model.VoidingEvent
 import com.bladderdiary.app.presentation.privacy.SensitiveCloudNoticeDialog
 import kotlinx.coroutines.launch
@@ -71,9 +72,7 @@ fun MainScreen(
     val palette = rememberHomePalette()
     val syncStatus = state.toHomeSyncStatus(palette)
     val backupStatus = state.toHomeBackupStatus(palette)
-    val today = remember {
-        Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
-    }
+    val today = rememberCurrentLocalDate()
 
     var menuExpanded by remember { mutableStateOf(false) }
     var showEventEditorDialog by rememberSaveable { mutableStateOf(false) }
@@ -81,7 +80,7 @@ fun MainScreen(
     var editorTimeText by rememberSaveable { mutableStateOf("") }
     var editorSelectedHour by rememberSaveable { mutableStateOf<Int?>(null) }
     var editorSelectedMinute by rememberSaveable { mutableStateOf<Int?>(null) }
-    var editorUrgency by rememberSaveable { mutableStateOf(3) }
+    var editorUrgency by rememberSaveable { mutableStateOf(state.defaultUrgency) }
     var editorHasIncontinence by rememberSaveable { mutableStateOf(false) }
     var editorIsNocturia by rememberSaveable { mutableStateOf(false) }
     var editorVolumeText by rememberSaveable { mutableStateOf("") }
@@ -311,7 +310,7 @@ fun MainScreen(
         editorTimeText = ""
         editorSelectedHour = null
         editorSelectedMinute = null
-        editorUrgency = 3
+        editorUrgency = state.defaultUrgency
         editorHasIncontinence = false
         editorIsNocturia = false
         editorVolumeText = ""
@@ -322,7 +321,7 @@ fun MainScreen(
         editorTimeText = initialTime.label
         editorSelectedHour = initialTime.hour
         editorSelectedMinute = initialTime.minute
-        editorUrgency = 3
+        editorUrgency = state.defaultUrgency
         editorHasIncontinence = false
         editorIsNocturia = false
         editorVolumeText = ""
@@ -335,7 +334,7 @@ fun MainScreen(
         editorTimeText = timeState.label
         editorSelectedHour = timeState.hour
         editorSelectedMinute = timeState.minute
-        editorUrgency = event.urgency ?: 3
+        editorUrgency = event.urgency ?: DEFAULT_URGENCY
         editorHasIncontinence = event.hasIncontinence
         editorIsNocturia = event.isNocturia
         editorVolumeText = event.volumeMl?.toString().orEmpty()
@@ -487,6 +486,7 @@ fun MainScreen(
                 isAddActionEnabled = !state.isAdding && !isE2eeChecking,
                 onPreviousDay = viewModel::goPreviousDay,
                 onNextDay = viewModel::goNextDay,
+                onGoToday = { viewModel.setDate(today) },
                 onPickDate = onShowCalendar,
                 onAddEvent = {
                     val now = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
@@ -535,6 +535,12 @@ fun MainScreen(
             editorVolumeText = next.filter(Char::isDigit).take(4)
         },
         onMemoChange = { editorMemoText = it },
+        onDelete = editingEventId?.let { targetEventId ->
+            {
+                clearEditorState()
+                viewModel.askDelete(targetEventId)
+            }
+        },
         onDismiss = clearEditorState,
         onConfirm = {
             val normalizedMemo = editorMemoText.trim().takeIf { it.isNotEmpty() }
@@ -576,10 +582,15 @@ fun MainScreen(
 
     PdfExportDialog(
         isVisible = showPdfExportDialog,
+        today = today,
         startDate = pdfStartDate,
         endDate = pdfEndDate,
         includeMemo = pdfIncludeMemo,
         isExporting = state.isExportingPdf,
+        onSelectRange = { start, end ->
+            pdfStartDate = start
+            pdfEndDate = end
+        },
         onToggleIncludeMemo = { pdfIncludeMemo = it },
         onPickStartDate = {
             DatePickerDialog(

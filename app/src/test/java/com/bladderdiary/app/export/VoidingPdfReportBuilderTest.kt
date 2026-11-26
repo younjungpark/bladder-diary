@@ -22,6 +22,10 @@ class VoidingPdfReportBuilderTest {
         assertEquals(3, report.totalCount)
         assertEquals(550, report.totalVolumeMl)
         assertEquals(2, report.volumeEntryCount)
+        assertEquals(1, report.nocturiaCount)
+        assertEquals(1, report.incontinenceCount)
+        assertEquals(275, report.averageVolumeMl)
+        assertEquals(300, report.maxVolumeMl)
         assertEquals(2, report.dailySummaries.size)
         assertEquals(1.0, report.averageDailyCount, 0.001)
         report.details.forEach { detail ->
@@ -45,8 +49,50 @@ class VoidingPdfReportBuilderTest {
         assertEquals(true, report.details.first().hasIncontinence)
         assertEquals(true, report.details.first().isNocturia)
         assertEquals(false, report.details[1].isNocturia)
-        assertEquals(250, report.dailySummaries.first().totalVolumeMl)
-        assertEquals(300, report.dailySummaries.last().totalVolumeMl)
+
+        val firstDay = report.dailySummaries.first()
+        assertEquals(250, firstDay.totalVolumeMl)
+        assertEquals(1, firstDay.nocturiaCount)
+        assertEquals(1, firstDay.incontinenceCount)
+        assertEquals(250, firstDay.maxVolumeMl)
+
+        val lastDay = report.dailySummaries.last()
+        assertEquals(300, lastDay.totalVolumeMl)
+        assertEquals(0, lastDay.nocturiaCount)
+        assertEquals(0, lastDay.incontinenceCount)
+        assertEquals(300, lastDay.maxVolumeMl)
+    }
+
+    @Test
+    fun `배뇨량 입력이 없으면 평균과 최대 배뇨량은 null이다`() {
+        val report = VoidingPdfReportBuilder.build(
+            params = VoidingPdfExportParams(
+                startDate = LocalDate(2026, 3, 3),
+                endDate = LocalDate(2026, 3, 3),
+                includeMemo = false
+            ),
+            events = listOf(
+                event(
+                    localId = "only",
+                    voidedAtEpochMs = 3_000L,
+                    localDate = "2026-03-03",
+                    memo = null,
+                    volumeMl = null,
+                    urgency = 3,
+                    hasIncontinence = false,
+                    isNocturia = false
+                )
+            )
+        )
+
+        assertNull(report.totalVolumeMl)
+        assertNull(report.averageVolumeMl)
+        assertNull(report.maxVolumeMl)
+        assertEquals(0, report.volumeEntryCount)
+        assertEquals(0, report.nocturiaCount)
+        assertEquals(0, report.incontinenceCount)
+        assertNull(report.dailySummaries.single().totalVolumeMl)
+        assertNull(report.dailySummaries.single().maxVolumeMl)
     }
 
     private fun sampleEvents(): List<VoidingEvent> = listOf(

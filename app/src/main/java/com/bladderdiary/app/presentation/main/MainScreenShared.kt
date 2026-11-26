@@ -44,7 +44,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,13 +67,21 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.bladderdiary.app.R
+import kotlinx.coroutines.delay
+import kotlinx.datetime.Clock
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.DayOfWeek
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
 import kotlinx.datetime.plus
+import kotlinx.datetime.toLocalDateTime
 import java.time.Instant
 import java.time.ZoneId
+import java.time.ZonedDateTime
 
 @Composable
 internal fun ProvideFixedFontScale(content: @Composable () -> Unit) {
@@ -81,6 +94,48 @@ internal fun ProvideFixedFontScale(content: @Composable () -> Unit) {
         content()
     }
 }
+
+/**
+ * 기기 로컬 타임존 기준 오늘 날짜를 반환하며, 자정 경과 또는 화면 복귀 시 자동 갱신한다.
+ */
+@Composable
+internal fun rememberCurrentLocalDate(): LocalDate {
+    var today by remember { mutableStateOf(currentLocalDate()) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                today = currentLocalDate()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    LaunchedEffect(today) {
+        val delayMillis = millisUntilNextLocalMidnight()
+        delay(delayMillis)
+        today = currentLocalDate()
+    }
+
+    return today
+}
+
+private fun currentLocalDate(): LocalDate =
+    Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
+
+private fun millisUntilNextLocalMidnight(): Long {
+    val zoneId = ZoneId.systemDefault()
+    val now = ZonedDateTime.now(zoneId)
+    val nextMidnight = now.toLocalDate().plusDays(1).atStartOfDay(zoneId)
+    val diffMillis = nextMidnight.toInstant().toEpochMilli() - now.toInstant().toEpochMilli()
+    return (diffMillis + MIDNIGHT_REFRESH_BUFFER_MS).coerceAtLeast(MIDNIGHT_REFRESH_BUFFER_MS)
+}
+
+private const val MIDNIGHT_REFRESH_BUFFER_MS = 1_000L
 
 @Composable
 internal fun MainTopBar(
@@ -558,6 +613,29 @@ internal fun String.toVolumeMlOrNull(): Int? {
 }
 
 internal fun Int.toVolumeLabel(): String = "$this mL"
+
+internal fun Int?.toSummaryVolumeDisplay(): Pair<String, String?> =
+    if (this == null) "-" to null else toString() to "mL"
+
+internal fun summarySectionTitle(selectedDate: LocalDate, today: LocalDate): String =
+    if (selectedDate == today) "오늘의 요약" else "선택한 날짜의 요약"
+
+internal val VOLUME_QUICK_PRESETS = listOf(100, 150, 200, 250, 300)
+
+internal fun toggleVolumePreset(currentVolumeText: String, presetMl: Int): String {
+    val presetText = presetMl.toString()
+    return if (currentVolumeText.trim() == presetText) "" else presetText
+}
+
+internal enum class PdfDateRangePreset(val label: String, val inclusiveDays: Int) {
+    LAST_3_DAYS("최근 3일", 3),
+    LAST_7_DAYS("최근 7일", 7),
+    LAST_14_DAYS("최근 14일", 14),
+    LAST_30_DAYS("최근 30일", 30)
+}
+
+internal fun PdfDateRangePreset.toDateRange(anchorDate: LocalDate): Pair<LocalDate, LocalDate> =
+    anchorDate.plusDays(-(inclusiveDays - 1)) to anchorDate
 
 internal fun Int.toUrgencyLabel(): String = when (this) {
     1 -> "없음"

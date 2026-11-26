@@ -2,6 +2,7 @@ package com.bladderdiary.app.export
 
 import com.bladderdiary.app.domain.model.VoidingEvent
 import java.time.temporal.ChronoUnit
+import kotlin.math.roundToInt
 import java.time.LocalDate as JavaLocalDate
 
 object VoidingPdfReportBuilder {
@@ -18,6 +19,10 @@ object VoidingPdfReportBuilder {
         val totalCount = sortedEvents.size
         val volumeValues = sortedEvents.mapNotNull { it.volumeMl }
         val inclusiveDays = calculateInclusiveDays(params.startDate, params.endDate)
+        val nocturiaCount = sortedEvents.count { it.isNocturia }
+        val incontinenceCount = sortedEvents.count { it.hasIncontinence }
+        val averageVolumeMl = volumeValues.takeIf { it.isNotEmpty() }?.average()?.roundToInt()
+        val maxVolumeMl = volumeValues.maxOrNull()
 
         return VoidingPdfReport(
             startDate = params.startDate,
@@ -32,13 +37,19 @@ object VoidingPdfReportBuilder {
             } else {
                 totalCount.toDouble() / inclusiveDays
             },
+            nocturiaCount = nocturiaCount,
+            incontinenceCount = incontinenceCount,
+            averageVolumeMl = averageVolumeMl,
+            maxVolumeMl = maxVolumeMl,
             dailySummaries = groupedByDate.map { (localDate, dayEvents) ->
+                val dayVolumes = dayEvents.mapNotNull { it.volumeMl }
                 VoidingPdfDailySummary(
                     localDate = localDate,
                     count = dayEvents.size,
-                    totalVolumeMl = dayEvents.mapNotNull { it.volumeMl }.sum().takeIf {
-                        dayEvents.any { event -> event.volumeMl != null }
-                    }
+                    totalVolumeMl = dayVolumes.sum().takeIf { dayVolumes.isNotEmpty() },
+                    nocturiaCount = dayEvents.count { it.isNocturia },
+                    incontinenceCount = dayEvents.count { it.hasIncontinence },
+                    maxVolumeMl = dayVolumes.maxOrNull()
                 )
             }.sortedBy { it.localDate },
             details = sortedEvents.map { event ->

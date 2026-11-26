@@ -32,9 +32,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -49,10 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import kotlinx.datetime.Clock
 import kotlinx.datetime.LocalDate
-import kotlinx.datetime.TimeZone
-import kotlinx.datetime.todayIn
 import java.util.Locale
 
 @Composable
@@ -62,17 +59,18 @@ fun CalendarScreen(
     onBack: () -> Unit
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val today = remember { Clock.System.todayIn(TimeZone.currentSystemDefault()) }
+    val today = rememberCurrentLocalDate()
     val palette = rememberHomePalette()
     val primaryGlow = MaterialTheme.colorScheme.primary.copy(alpha = 0.06f)
     val secondaryGlow = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.22f)
     val totalCount = state.dailyCounts.values.sum()
     val activeDays = state.dailyCounts.count { it.value > 0 }
-    val daysInMonth = getDaysInMonth(
-        state.currentYearMonth.year,
-        state.currentYearMonth.monthNumber
+    val average = calculateMonthlyDailyAverage(
+        totalCount = totalCount,
+        currentYearMonth = state.currentYearMonth,
+        today = today
     )
-    val average = if (daysInMonth == 0) 0.0 else totalCount.toDouble() / daysInMonth
+    val isCurrentMonth = state.currentYearMonth == LocalDate(today.year, today.month, 1)
 
     ProvideFixedFontScale {
         Box(
@@ -142,6 +140,24 @@ fun CalendarScreen(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                    }
+
+                    if (!isCurrentMonth) {
+                        Surface(
+                            color = palette.surfaceTint,
+                            shape = RoundedCornerShape(999.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable { viewModel.goToCurrentMonth(today) }
+                        ) {
+                            Text(
+                                text = "이번 달",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = palette.primaryStrong,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                            )
+                        }
                     }
                 }
 
@@ -546,6 +562,28 @@ private fun generateCalendarDays(yearMonth: LocalDate): List<LocalDate?> {
     }
     repeat((7 - (days.size % 7)) % 7) { days.add(null) }
     return days
+}
+
+/**
+ * 캘린더 월간 일평균 횟수를 계산한다.
+ * 이번 달은 오늘까지 경과한 일수를 기준으로 나누고, 과거 월은 해당 월 전체 일수를 기준으로 나눈다.
+ */
+internal fun calculateMonthlyDailyAverage(
+    totalCount: Int,
+    currentYearMonth: LocalDate,
+    today: LocalDate
+): Double {
+    if (totalCount <= 0) return 0.0
+    val daysInMonth = getDaysInMonth(currentYearMonth.year, currentYearMonth.monthNumber)
+    if (daysInMonth <= 0) return 0.0
+
+    val targetMonthStart = LocalDate(currentYearMonth.year, currentYearMonth.month, 1)
+    val currentMonthStart = LocalDate(today.year, today.month, 1)
+    val denominator = when {
+        targetMonthStart == currentMonthStart -> today.dayOfMonth.coerceIn(1, daysInMonth)
+        else -> daysInMonth
+    }
+    return totalCount.toDouble() / denominator
 }
 
 private fun getDaysInMonth(year: Int, month: Int): Int = when (month) {

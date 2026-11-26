@@ -13,6 +13,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
@@ -40,7 +41,23 @@ class MainSummaryNocturiaBadgeTest {
         composeRule.onAllNodes(hasContentDescription("야간뇨 0회")).assertCountEquals(0)
     }
 
-    private fun setSummaryContent(nocturiaCount: Int) {
+    @Test
+    fun showsDashAndSelectedDateTitleWhenVolumeMissing() {
+        setSummaryContent(
+            nocturiaCount = 0,
+            dailyVolumeMl = null,
+            title = "선택한 날짜의 요약"
+        )
+
+        composeRule.onNodeWithText("선택한 날짜의 요약").assertIsDisplayed()
+        composeRule.onNodeWithText("-").assertIsDisplayed()
+    }
+
+    private fun setSummaryContent(
+        nocturiaCount: Int,
+        dailyVolumeMl: Int? = 1_650,
+        title: String = "오늘의 요약"
+    ) {
         composeRule.setContent {
             BladderDiaryTheme {
                 val palette = rememberHomePalette()
@@ -53,11 +70,12 @@ class MainSummaryNocturiaBadgeTest {
                 ) {
                     SummarySection(
                         palette = palette,
-                        dailyVolumeMl = 1_650,
+                        dailyVolumeMl = dailyVolumeMl,
                         dailyCount = 9,
                         nocturiaCount = nocturiaCount,
                         averageIntervalMillis = 3_600_000L,
-                        compact = compact
+                        compact = compact,
+                        title = title
                     )
                 }
             }

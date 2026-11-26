@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -25,6 +26,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccessTime
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -81,6 +83,7 @@ internal fun EventEditorDialog(
     onNocturiaChange: (Boolean) -> Unit,
     onVolumeChange: (String) -> Unit,
     onMemoChange: (String) -> Unit,
+    onDelete: (() -> Unit)? = null,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit
 ) {
@@ -109,224 +112,291 @@ internal fun EventEditorDialog(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(scrollState)
-                .padding(horizontal = 24.dp)
-                .navigationBarsPadding(),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+                .navigationBarsPadding()
+                .imePadding()
         ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.headlineSmall,
-                color = palette.titleText,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(top = 4.dp)
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 24.dp, top = 4.dp, end = 24.dp, bottom = 14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = palette.titleText,
+                    fontWeight = FontWeight.Bold
+                )
 
-            // 기록 시각
-            EditorSection(palette = palette, label = "기록 시각") {
-                Surface(
-                    color = palette.surfaceTint,
-                    shape = RoundedCornerShape(20.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(enabled = !isE2eeChecking, onClick = onPickTime)
-                ) {
-                    Row(
+                if (onDelete != null) {
+                    Surface(
+                        color = palette.surfaceMuted,
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 18.dp, vertical = 16.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable(enabled = !isE2eeChecking, onClick = onDelete)
                     ) {
-                        Text(
-                            text = timeText,
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontSize = 20.sp,
-                                lineHeight = 24.sp
-                            ),
-                            color = palette.titleText,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(palette.surfaceStrong),
-                            contentAlignment = Alignment.Center
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                imageVector = Icons.Default.AccessTime,
+                                imageVector = Icons.Default.DeleteOutline,
                                 contentDescription = null,
-                                tint = palette.primaryStrong,
-                                modifier = Modifier.size(20.dp)
+                                tint = palette.dangerTint,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "삭제",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = palette.dangerTint,
+                                fontWeight = FontWeight.SemiBold
                             )
                         }
                     }
                 }
             }
 
-            EditorDivider(palette)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(scrollState)
+                    .padding(horizontal = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp)
+            ) {
+                // 기록 시각
+                EditorSection(palette = palette, label = "기록 시각") {
+                    Surface(
+                        color = palette.surfaceTint,
+                        shape = RoundedCornerShape(20.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = !isE2eeChecking, onClick = onPickTime)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp, vertical = 16.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = timeText,
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontSize = 20.sp,
+                                    lineHeight = 24.sp
+                                ),
+                                color = palette.titleText,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(palette.surfaceStrong),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.AccessTime,
+                                    contentDescription = null,
+                                    tint = palette.primaryStrong,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+                }
 
-            // 절박감
-            EditorSection(palette = palette, label = "절박감") {
-                Text(
-                    text = "1은 절박감 없음, 5는 절박감 강함입니다.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = palette.mutedText
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    (1..5).forEach { level ->
-                        UrgencyChip(
-                            level = level,
-                            isSelected = urgency == level,
+                EditorDivider(palette)
+
+                // 절박감
+                EditorSection(palette = palette, label = "절박감") {
+                    Text(
+                        text = "1은 절박감 없음, 5는 절박감 강함입니다.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.mutedText
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        (1..5).forEach { level ->
+                            UrgencyChip(
+                                level = level,
+                                isSelected = urgency == level,
+                                palette = palette,
+                                onClick = { onUrgencyChange(level) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                    Text(
+                        text = "현재 선택: ${urgency.toUrgencyDescription()}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.primaryStrong,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+
+                EditorDivider(palette)
+
+                // 요실금 여부
+                EditorSection(palette = palette, label = "요실금 여부") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        ToggleChip(
+                            text = "없음",
+                            isSelected = !hasIncontinence,
                             palette = palette,
-                            onClick = { onUrgencyChange(level) },
+                            onClick = { onIncontinenceChange(false) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        ToggleChip(
+                            text = "있음",
+                            isSelected = hasIncontinence,
+                            palette = palette,
+                            onClick = { onIncontinenceChange(true) },
                             modifier = Modifier.weight(1f)
                         )
                     }
                 }
-                Text(
-                    text = "현재 선택: ${urgency.toUrgencyDescription()}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = palette.primaryStrong,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
 
-            EditorDivider(palette)
+                EditorDivider(palette)
 
-            // 요실금 여부
-            EditorSection(palette = palette, label = "요실금 여부") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    ToggleChip(
-                        text = "없음",
-                        isSelected = !hasIncontinence,
-                        palette = palette,
-                        onClick = { onIncontinenceChange(false) },
-                        modifier = Modifier.weight(1f)
+                // 야간뇨 여부
+                EditorSection(palette = palette, label = "야간뇨 여부") {
+                    Text(
+                        text = "밤에 잠들었다가 깨어 화장실에 간 기록이라면 선택해 주세요.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.mutedText
                     )
-                    ToggleChip(
-                        text = "있음",
-                        isSelected = hasIncontinence,
-                        palette = palette,
-                        onClick = { onIncontinenceChange(true) },
-                        modifier = Modifier.weight(1f)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        ToggleChip(
+                            text = "일반 배뇨",
+                            isSelected = !isNocturia,
+                            palette = palette,
+                            onClick = { onNocturiaChange(false) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        ToggleChip(
+                            text = "야간뇨",
+                            isSelected = isNocturia,
+                            palette = palette,
+                            onClick = { onNocturiaChange(true) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                EditorDivider(palette)
+
+                // 배뇨량
+                EditorSection(palette = palette, label = "배뇨량") {
+                    OutlinedTextField(
+                        value = volumeText,
+                        onValueChange = onVolumeChange,
+                        placeholder = {
+                            Text(
+                                text = "예: 250",
+                                color = palette.subtleText
+                            )
+                        },
+                        trailingIcon = {
+                            Text(
+                                text = "mL",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = palette.mutedText,
+                                fontWeight = FontWeight.Bold
+                            )
+                        },
+                        modifier = Modifier
+                            .widthIn(min = 140.dp, max = 180.dp)
+                            .heightIn(min = 54.dp),
+                        singleLine = true,
+                        shape = RoundedCornerShape(18.dp),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        isError = !isValidVolume,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            unfocusedContainerColor = palette.surfaceMuted,
+                            focusedContainerColor = palette.surfaceMuted,
+                            unfocusedBorderColor = palette.borderSoft,
+                            focusedBorderColor = palette.primaryStrong,
+                            cursorColor = palette.primaryStrong
+                        )
+                    )
+                    Text(
+                        text = "빠른 선택 (mL)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.mutedText
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        VOLUME_QUICK_PRESETS.forEach { presetMl ->
+                            val isSelected = volumeText.trim() == presetMl.toString()
+                            ToggleChip(
+                                text = presetMl.toString(),
+                                isSelected = isSelected,
+                                palette = palette,
+                                onClick = {
+                                    onVolumeChange(toggleVolumePreset(volumeText, presetMl))
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+
+                EditorDivider(palette)
+
+                // 메모
+                EditorSection(palette = palette, label = "메모") {
+                    OutlinedTextField(
+                        value = memoText,
+                        onValueChange = onMemoChange,
+                        placeholder = {
+                            Text(
+                                text = "증상이나 상황을 짧게 남겨보세요.",
+                                color = palette.subtleText
+                            )
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 96.dp),
+                        shape = RoundedCornerShape(18.dp),
+                        minLines = 2,
+                        maxLines = 4,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            unfocusedContainerColor = palette.surfaceMuted,
+                            focusedContainerColor = palette.surfaceMuted,
+                            unfocusedBorderColor = palette.borderSoft,
+                            focusedBorderColor = palette.primaryStrong,
+                            cursorColor = palette.primaryStrong
+                        )
                     )
                 }
+
+                Spacer(modifier = Modifier.height(8.dp))
             }
 
-            EditorDivider(palette)
+            HorizontalDivider(color = palette.borderSoft, thickness = 1.dp)
 
-            // 야간뇨 여부
-            EditorSection(palette = palette, label = "야간뇨 여부") {
-                Text(
-                    text = "밤에 잠들었다가 깨어 화장실에 간 기록이라면 선택해 주세요.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = palette.mutedText
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    ToggleChip(
-                        text = "일반 배뇨",
-                        isSelected = !isNocturia,
-                        palette = palette,
-                        onClick = { onNocturiaChange(false) },
-                        modifier = Modifier.weight(1f)
-                    )
-                    ToggleChip(
-                        text = "야간뇨",
-                        isSelected = isNocturia,
-                        palette = palette,
-                        onClick = { onNocturiaChange(true) },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-
-            EditorDivider(palette)
-
-            // 배뇨량
-            EditorSection(palette = palette, label = "배뇨량") {
-                OutlinedTextField(
-                    value = volumeText,
-                    onValueChange = onVolumeChange,
-                    placeholder = {
-                        Text(
-                            text = "예: 250",
-                            color = palette.subtleText
-                        )
-                    },
-                    trailingIcon = {
-                        Text(
-                            text = "mL",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = palette.mutedText,
-                            fontWeight = FontWeight.Bold
-                        )
-                    },
-                    modifier = Modifier
-                        .widthIn(min = 140.dp, max = 180.dp)
-                        .heightIn(min = 54.dp),
-                    singleLine = true,
-                    shape = RoundedCornerShape(18.dp),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    isError = !isValidVolume,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        unfocusedContainerColor = palette.surfaceMuted,
-                        focusedContainerColor = palette.surfaceMuted,
-                        unfocusedBorderColor = palette.borderSoft,
-                        focusedBorderColor = palette.primaryStrong,
-                        cursorColor = palette.primaryStrong
-                    )
-                )
-            }
-
-            EditorDivider(palette)
-
-            // 메모
-            EditorSection(palette = palette, label = "메모") {
-                OutlinedTextField(
-                    value = memoText,
-                    onValueChange = onMemoChange,
-                    placeholder = {
-                        Text(
-                            text = "증상이나 상황을 짧게 남겨보세요.",
-                            color = palette.subtleText
-                        )
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 96.dp),
-                    shape = RoundedCornerShape(18.dp),
-                    minLines = 2,
-                    maxLines = 4,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        unfocusedContainerColor = palette.surfaceMuted,
-                        focusedContainerColor = palette.surfaceMuted,
-                        unfocusedBorderColor = palette.borderSoft,
-                        focusedBorderColor = palette.primaryStrong,
-                        cursorColor = palette.primaryStrong
-                    )
-                )
-            }
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            // 하단 버튼
+            // 하단 고정 버튼
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 16.dp),
+                    .padding(start = 24.dp, top = 12.dp, end = 24.dp, bottom = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Surface(
@@ -512,10 +582,12 @@ private fun ToggleChip(
 @Composable
 internal fun PdfExportDialog(
     isVisible: Boolean,
+    today: LocalDate,
     startDate: LocalDate,
     endDate: LocalDate,
     includeMemo: Boolean,
     isExporting: Boolean,
+    onSelectRange: (LocalDate, LocalDate) -> Unit,
     onToggleIncludeMemo: (Boolean) -> Unit,
     onPickStartDate: () -> Unit,
     onPickEndDate: () -> Unit,
@@ -523,6 +595,7 @@ internal fun PdfExportDialog(
     onConfirm: () -> Unit
 ) {
     if (!isVisible) return
+    val palette = rememberHomePalette()
     val isValidRange = startDate <= endDate
 
     AlertDialog(
@@ -530,6 +603,32 @@ internal fun PdfExportDialog(
         title = { Text("PDF 내보내기") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "빠른 기간 선택",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    PdfDateRangePreset.entries.chunked(2).forEach { rowPresets ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            rowPresets.forEach { preset ->
+                                val (presetStart, presetEnd) = preset.toDateRange(today)
+                                val isSelected =
+                                    startDate == presetStart && endDate == presetEnd
+                                PdfPresetChip(
+                                    text = preset.label,
+                                    isSelected = isSelected,
+                                    palette = palette,
+                                    onClick = { onSelectRange(presetStart, presetEnd) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+                }
                 OutlinedButton(
                     onClick = onPickStartDate,
                     modifier = Modifier.fillMaxWidth(),
@@ -592,6 +691,54 @@ internal fun PdfExportDialog(
             }
         }
     )
+}
+
+@Composable
+private fun PdfPresetChip(
+    text: String,
+    isSelected: Boolean,
+    palette: HomePalette,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val bgColor by animateColorAsState(
+        targetValue = if (isSelected) palette.surfaceTint else palette.surfaceMuted,
+        animationSpec = tween(200),
+        label = "pdfPresetBg"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (isSelected) palette.primaryStrong else palette.borderSoft,
+        animationSpec = tween(200),
+        label = "pdfPresetBorder"
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (isSelected) palette.primaryStrong else palette.bodyText,
+        animationSpec = tween(200),
+        label = "pdfPresetText"
+    )
+
+    Box(
+        modifier = modifier
+            .height(38.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(bgColor)
+            .border(
+                width = if (isSelected) 1.5.dp else 1.dp,
+                color = borderColor,
+                shape = RoundedCornerShape(12.dp)
+            )
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge,
+            color = contentColor,
+            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
 }
 
 @Composable

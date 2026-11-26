@@ -39,6 +39,7 @@ interface VoidingRepository {
     fun observePendingSyncError(): Flow<String?>
     fun observeSyncInProgress(): Flow<Boolean>
     fun observeCloudSyncPreference(): Flow<CloudSyncPreference>
+    fun observeDefaultUrgency(): Flow<Int>
     suspend fun delete(localId: String): Result<Unit>
     suspend fun fetchAndSyncAll(): Result<Unit>
     suspend fun syncPending(): Result<SyncReport>

@@ -327,6 +327,8 @@ private class FakeVoidingRepository : VoidingRepository {
 
     override fun observeCloudSyncPreference(): Flow<CloudSyncPreference> = cloudSyncPreference
 
+    override fun observeDefaultUrgency(): Flow<Int> = MutableStateFlow(3)
+
     override suspend fun delete(localId: String): Result<Unit> = Result.success(Unit)
 
     override suspend fun fetchAndSyncAll(): Result<Unit> {

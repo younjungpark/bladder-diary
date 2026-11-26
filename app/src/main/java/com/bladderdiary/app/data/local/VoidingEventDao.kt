@@ -90,4 +90,16 @@ interface VoidingEventDao {
         """
     )
     fun observePendingCount(userId: String): Flow<Int>
+
+    @Query(
+        """
+        SELECT urgency FROM voiding_events
+        WHERE user_id = :userId
+          AND is_deleted = 0
+          AND urgency IS NOT NULL
+        ORDER BY voided_at_epoch_ms DESC, updated_at_epoch_ms DESC
+        LIMIT 1
+        """
+    )
+    fun observeLatestUrgency(userId: String): Flow<Int?>
 }

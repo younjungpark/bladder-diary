@@ -1,6 +1,7 @@
 package com.bladderdiary.app.presentation.main
 
 import androidx.compose.ui.graphics.Color
+import kotlinx.datetime.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -12,6 +13,79 @@ class MainScreenSharedTest {
     fun `절박감 설명은 의미 라벨과 기존 단계 숫자를 함께 표시한다`() {
         assertEquals("절박감 보통 · 3단계", 3.toUrgencyDescription())
         assertEquals("절박감 매우 강함 · 5단계", 5.toUrgencyDescription())
+    }
+
+    @Test
+    fun `요약 제목은 오늘과 다른 날짜를 구분해 표시한다`() {
+        val today = LocalDate(2026, 11, 26)
+        assertEquals("오늘의 요약", summarySectionTitle(today, today))
+        assertEquals("선택한 날짜의 요약", summarySectionTitle(LocalDate(2026, 11, 25), today))
+    }
+
+    @Test
+    fun `배뇨량 요약 표시는 미입력일 때 대시를 반환하고 값이 있으면 mL 단위를 포함한다`() {
+        assertEquals("-" to null, (null as Int?).toSummaryVolumeDisplay())
+        assertEquals("250" to "mL", 250.toSummaryVolumeDisplay())
+    }
+
+    @Test
+    fun `배뇨량 빠른 선택 칩은 새 값을 설정하고 같은 값을 다시 누르면 해제한다`() {
+        assertEquals("200", toggleVolumePreset("", 200))
+        assertEquals("250", toggleVolumePreset("200", 250))
+        assertEquals("", toggleVolumePreset("250", 250))
+    }
+
+    @Test
+    fun `PDF 빠른 기간 프리셋은 기준일을 포함한 정확한 시작일과 종료일을 계산한다`() {
+        val anchor = LocalDate(2026, 11, 26)
+        assertEquals(
+            LocalDate(2026, 11, 24) to anchor,
+            PdfDateRangePreset.LAST_3_DAYS.toDateRange(anchor)
+        )
+        assertEquals(
+            LocalDate(2026, 11, 20) to anchor,
+            PdfDateRangePreset.LAST_7_DAYS.toDateRange(anchor)
+        )
+        assertEquals(
+            LocalDate(2026, 11, 13) to anchor,
+            PdfDateRangePreset.LAST_14_DAYS.toDateRange(anchor)
+        )
+        assertEquals(
+            LocalDate(2026, 10, 28) to anchor,
+            PdfDateRangePreset.LAST_30_DAYS.toDateRange(anchor)
+        )
+    }
+
+    @Test
+    fun `캘린더 월간 일평균은 이번 달에는 경과 일수로, 과거 월에는 전체 일수로 계산한다`() {
+        val today = LocalDate(2026, 11, 4)
+        assertEquals(
+            5.0,
+            calculateMonthlyDailyAverage(
+                totalCount = 20,
+                currentYearMonth = LocalDate(2026, 11, 1),
+                today = today
+            ),
+            0.001
+        )
+        assertEquals(
+            1.0,
+            calculateMonthlyDailyAverage(
+                totalCount = 31,
+                currentYearMonth = LocalDate(2026, 10, 1),
+                today = today
+            ),
+            0.001
+        )
+        assertEquals(
+            0.0,
+            calculateMonthlyDailyAverage(
+                totalCount = 0,
+                currentYearMonth = LocalDate(2026, 12, 1),
+                today = today
+            ),
+            0.001
+        )
     }
 
     @Test

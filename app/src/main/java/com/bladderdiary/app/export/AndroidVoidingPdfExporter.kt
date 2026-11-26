@@ -133,33 +133,49 @@ private class VoidingPdfRenderer(private val appName: String) {
     }
 
     private fun drawSummary(report: VoidingPdfReport) {
-        ensureSpace(108f)
+        ensureSpace(172f)
         drawSectionTitle("요약")
         drawMetricRow("총 배뇨 횟수", "${report.totalCount}회")
-        drawMetricRow("총 배뇨량", report.totalVolumeMl?.let { "$it mL" }.orEmpty())
-        drawMetricRow("배뇨량 입력 건수", "${report.volumeEntryCount}건")
         drawMetricRow(
             "1일 평균 횟수",
             String.format(Locale.KOREA, "%.1f회/일", report.averageDailyCount)
         )
+        drawMetricRow("야간뇨 횟수", "${report.nocturiaCount}회")
+        drawMetricRow("요실금 횟수", "${report.incontinenceCount}회")
+        drawMetricRow("총 배뇨량", report.totalVolumeMl?.let { "$it mL" }.orEmpty())
+        drawMetricRow("배뇨량 입력 건수", "${report.volumeEntryCount}건")
+        drawMetricRow("평균 1회 배뇨량", report.averageVolumeMl?.let { "$it mL" }.orEmpty())
+        drawMetricRow("최대 1회 배뇨량", report.maxVolumeMl?.let { "$it mL" }.orEmpty())
         cursorY += 8f
     }
 
     private fun drawDailySummaryTable(report: VoidingPdfReport) {
+        val columns = listOf(
+            "날짜" to 110f,
+            "횟수" to 65f,
+            "야간뇨" to 65f,
+            "요실금" to 65f,
+            "총 배뇨량" to 105f,
+            "최대 배뇨량" to 105f
+        )
+        val widths = columns.map { it.second }
         drawSectionTitle("일별 요약")
-        drawTableHeader(listOf("날짜" to 230f, "횟수" to 90f, "총 배뇨량" to 155f))
+        drawTableHeader(columns)
         report.dailySummaries.forEach { row ->
             ensureSpace(24f) {
                 drawSectionTitle("일별 요약 (계속)")
-                drawTableHeader(listOf("날짜" to 230f, "횟수" to 90f, "총 배뇨량" to 155f))
+                drawTableHeader(columns)
             }
             drawTableRow(
                 values = listOf(
                     row.localDate,
                     "${row.count}회",
-                    row.totalVolumeMl?.let { "$it mL" }.orEmpty()
+                    "${row.nocturiaCount}회",
+                    "${row.incontinenceCount}회",
+                    row.totalVolumeMl?.let { "$it mL" }.orEmpty(),
+                    row.maxVolumeMl?.let { "$it mL" }.orEmpty()
                 ),
-                widths = listOf(230f, 90f, 155f)
+                widths = widths
             )
         }
         cursorY += 10f

@@ -1,5 +1,7 @@
 package com.bladderdiary.app.domain.model
 
+const val DEFAULT_URGENCY = 3
+
 data class VoidingEvent(
     val localId: String,
     val userId: String,

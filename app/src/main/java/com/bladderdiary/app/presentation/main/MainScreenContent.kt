@@ -72,6 +72,7 @@ internal fun MainContent(
     isAddActionEnabled: Boolean,
     onPreviousDay: () -> Unit,
     onNextDay: () -> Unit,
+    onGoToday: () -> Unit,
     onPickDate: () -> Unit,
     onAddEvent: () -> Unit,
     onEditEvent: (VoidingEvent) -> Unit,
@@ -93,6 +94,7 @@ internal fun MainContent(
                     compact = isCompactWidth,
                     onPreviousDay = onPreviousDay,
                     onNextDay = onNextDay,
+                    onGoToday = onGoToday,
                     onPickDate = onPickDate
                 )
             }
@@ -100,7 +102,7 @@ internal fun MainContent(
             item {
                 SummarySection(
                     palette = palette,
-                    dailyVolumeMl = state.dailyVolumeMl ?: 0,
+                    dailyVolumeMl = state.dailyVolumeMl,
                     dailyCount = state.dailyCount,
                     nocturiaCount = remember(state.events) {
                         state.events.count { it.isNocturia }
@@ -109,7 +111,8 @@ internal fun MainContent(
                         state.events.sortedByDescending { it.voidedAtEpochMs }
                             .toAverageIntervalMillis()
                     },
-                    compact = isCompactWidth
+                    compact = isCompactWidth,
+                    title = summarySectionTitle(state.selectedDate, today)
                 )
             }
 
@@ -176,6 +179,7 @@ private fun HeroDateCard(
     compact: Boolean,
     onPreviousDay: () -> Unit,
     onNextDay: () -> Unit,
+    onGoToday: () -> Unit,
     onPickDate: () -> Unit
 ) {
     val buttonSize = if (compact) 34.dp else 38.dp
@@ -196,63 +200,90 @@ private fun HeroDateCard(
         shape = RoundedCornerShape(26.dp),
         shadowElevation = 10.dp
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 8.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            GlassIconButton(
-                palette = palette,
-                icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                contentDescription = "이전 날짜",
-                buttonSize = buttonSize,
-                iconSize = iconSize,
-                cornerRadius = 14.dp,
-                onClick = onPreviousDay
-            )
-
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(20.dp))
-                    .clickable(onClick = onPickDate)
-                    .background(palette.surfaceMuted)
-                    .padding(horizontal = cardPaddingHorizontal, vertical = cardPaddingVertical),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = heroDateText,
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontSize = titleFontSize,
-                        lineHeight = titleLineHeight
-                    ),
-                    color = palette.titleText,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center,
-                    maxLines = if (compact) 2 else 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth()
+                GlassIconButton(
+                    palette = palette,
+                    icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                    contentDescription = "이전 날짜",
+                    buttonSize = buttonSize,
+                    iconSize = iconSize,
+                    cornerRadius = 14.dp,
+                    onClick = onPreviousDay
                 )
-                Text(
-                    text = selectedDate.toHeroCaption(today),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = palette.primary,
-                    fontWeight = FontWeight.Bold
+
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(20.dp))
+                        .clickable(onClick = onPickDate)
+                        .background(palette.surfaceMuted)
+                        .padding(
+                            horizontal = cardPaddingHorizontal,
+                            vertical = cardPaddingVertical
+                        ),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = heroDateText,
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontSize = titleFontSize,
+                            lineHeight = titleLineHeight
+                        ),
+                        color = palette.titleText,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                        maxLines = if (compact) 2 else 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        text = selectedDate.toHeroCaption(today),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.primary,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                GlassIconButton(
+                    palette = palette,
+                    icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = "다음 날짜",
+                    buttonSize = buttonSize,
+                    iconSize = iconSize,
+                    cornerRadius = 14.dp,
+                    onClick = onNextDay
                 )
             }
 
-            GlassIconButton(
-                palette = palette,
-                icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = "다음 날짜",
-                buttonSize = buttonSize,
-                iconSize = iconSize,
-                cornerRadius = 14.dp,
-                onClick = onNextDay
-            )
+            if (selectedDate != today) {
+                Surface(
+                    color = palette.surfaceTint,
+                    shape = RoundedCornerShape(999.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .clickable(onClick = onGoToday)
+                ) {
+                    Text(
+                        text = "오늘로 이동",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.primaryStrong,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                    )
+                }
+            }
         }
     }
 }
@@ -260,15 +291,18 @@ private fun HeroDateCard(
 @Composable
 internal fun SummarySection(
     palette: HomePalette,
-    dailyVolumeMl: Int,
+    dailyVolumeMl: Int?,
     dailyCount: Int,
     nocturiaCount: Int,
     averageIntervalMillis: Long?,
-    compact: Boolean
+    compact: Boolean,
+    title: String = "오늘의 요약"
 ) {
+    val (volumeValue, volumeUnit) = dailyVolumeMl.toSummaryVolumeDisplay()
+
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SectionHeader(
-            title = "오늘의 요약",
+            title = title,
             palette = palette,
             action = {
                 if (nocturiaCount > 0) {
@@ -290,8 +324,8 @@ internal fun SummarySection(
                 palette = palette,
                 icon = Icons.Default.WaterDrop,
                 label = "배뇨량",
-                value = dailyVolumeMl.toString(),
-                unit = "mL",
+                value = volumeValue,
+                unit = volumeUnit,
                 compact = compact
             )
             SummaryMetricCard(

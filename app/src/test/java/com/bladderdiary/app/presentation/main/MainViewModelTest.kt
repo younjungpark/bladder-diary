@@ -154,6 +154,47 @@ class MainViewModelTest {
     }
 
     @Test
+    fun `저장된 기본 절박감이 UI 상태에 반영된다`() = runTest {
+        val repository = FakeVoidingRepository().apply {
+            defaultUrgency.value = 1
+        }
+        val viewModel = createViewModel(repository, FakeVoidingPdfExporter())
+        advanceUntilIdle()
+
+        assertEquals(1, viewModel.uiState.value.defaultUrgency)
+    }
+
+    @Test
+    fun `새 기록을 추가하면 선택한 절박감이 다음 기본 절박감으로 갱신된다`() = runTest {
+        val repository = FakeVoidingRepository()
+        val viewModel = createViewModel(repository, FakeVoidingPdfExporter())
+        advanceUntilIdle()
+        assertEquals(3, viewModel.uiState.value.defaultUrgency)
+
+        viewModel.addAtSelectedTime(
+            hour = 8,
+            minute = 15,
+            urgency = 5,
+            hasIncontinence = false,
+            isNocturia = false
+        )
+        advanceUntilIdle()
+
+        assertEquals(5, viewModel.uiState.value.defaultUrgency)
+    }
+
+    @Test
+    fun `기본 절박감이 허용 범위를 벗어나면 1에서 5 사이로 보정된다`() = runTest {
+        val repository = FakeVoidingRepository().apply {
+            defaultUrgency.value = 9
+        }
+        val viewModel = createViewModel(repository, FakeVoidingPdfExporter())
+        advanceUntilIdle()
+
+        assertEquals(5, viewModel.uiState.value.defaultUrgency)
+    }
+
+    @Test
     fun `기록 수정 시 단일 업데이트로 전체 필드가 갱신된다`() = runTest {
         val repository = FakeVoidingRepository()
         val viewModel = createViewModel(repository, FakeVoidingPdfExporter())
@@ -587,6 +628,7 @@ private class FakeVoidingRepository : VoidingRepository {
             hasUserChoice = true
         )
     )
+    val defaultUrgency = MutableStateFlow(3)
     private val events = MutableStateFlow<List<VoidingEvent>>(emptyList())
     private val count = MutableStateFlow(0)
     private val pendingCount = MutableStateFlow(0)
@@ -605,6 +647,7 @@ private class FakeVoidingRepository : VoidingRepository {
         lastAddNowIsNocturia = isNocturia
         lastAddNowMemo = memo
         lastAddNowVolumeMl = volumeMl
+        defaultUrgency.value = urgency
         return Result.success(Unit)
     }
 
@@ -625,6 +668,7 @@ private class FakeVoidingRepository : VoidingRepository {
         lastAddAtIsNocturia = isNocturia
         lastAddAtMemo = memo
         lastAddAtVolumeMl = volumeMl
+        defaultUrgency.value = urgency
         return Result.success(Unit)
     }
 
@@ -668,6 +712,8 @@ private class FakeVoidingRepository : VoidingRepository {
     override fun observeSyncInProgress(): Flow<Boolean> = isSyncing
 
     override fun observeCloudSyncPreference(): Flow<CloudSyncPreference> = cloudSyncPreference
+
+    override fun observeDefaultUrgency(): Flow<Int> = defaultUrgency
 
     override suspend fun delete(localId: String): Result<Unit> {
         lastDeletedLocalId = localId

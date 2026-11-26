@@ -20,12 +20,23 @@ data class VoidingPdfReport(
     val totalVolumeMl: Int?,
     val volumeEntryCount: Int,
     val averageDailyCount: Double,
+    val nocturiaCount: Int,
+    val incontinenceCount: Int,
+    val averageVolumeMl: Int?,
+    val maxVolumeMl: Int?,
     val dailySummaries: List<VoidingPdfDailySummary>,
     val details: List<VoidingPdfDetail>,
     val footerNote: String
 )
 
-data class VoidingPdfDailySummary(val localDate: String, val count: Int, val totalVolumeMl: Int?)
+data class VoidingPdfDailySummary(
+    val localDate: String,
+    val count: Int,
+    val totalVolumeMl: Int?,
+    val nocturiaCount: Int,
+    val incontinenceCount: Int,
+    val maxVolumeMl: Int?
+)
 
 data class VoidingPdfDetail(
     val localDate: String,

@@ -55,6 +55,10 @@ class CalendarViewModel(private val getMonthlyCountsUseCase: GetMonthlyCountsUse
         currentYearMonthState.value = currentYearMonthState.value.plus(1, DateTimeUnit.MONTH)
     }
 
+    fun goToCurrentMonth(today: LocalDate = Clock.System.todayIn(TimeZone.currentSystemDefault())) {
+        currentYearMonthState.value = LocalDate(today.year, today.month, 1)
+    }
+
     companion object {
         fun factory(getMonthlyCountsUseCase: GetMonthlyCountsUseCase): ViewModelProvider.Factory =
             object : ViewModelProvider.Factory {
