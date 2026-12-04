@@ -18,16 +18,9 @@ class DiaryApplication : Application() {
                 "code=${BuildConfig.VERSION_CODE}"
         )
         AppGraph.init(this, diagnosticLogStore)
-        logStartup(diagnosticLogStore, "Initial foreground sync request")
-        AppGraph.requestSync()
 
         ProcessLifecycleOwner.get().lifecycle.addObserver(
             object : DefaultLifecycleObserver {
-                override fun onStart(owner: LifecycleOwner) {
-                    logStartup(diagnosticLogStore, "Process onStart; requesting sync")
-                    AppGraph.requestSync()
-                }
-
                 override fun onStop(owner: LifecycleOwner) {
                     logStartup(diagnosticLogStore, "Process onStop; clearing runtime unlock")
                     AppGraph.lockRepository.clearRuntimeUnlock()

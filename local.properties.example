@@ -1,5 +1,7 @@
 ## local.properties.sample
-## 실제 local.properties 파일을 생성해서 아래 값을 채워주세요.
-SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
-SUPABASE_ANON_KEY=YOUR_SUPABASE_ANON_KEY
-SUPABASE_REDIRECT_URI=bladderdiary://auth/callback
+## 실제 local.properties 파일을 생성해서 필요한 값을 채워주세요.
+## 릴리스 서명에만 필요합니다. 디버그 빌드는 값이 없어도 됩니다.
+RELEASE_STORE_FILE=/absolute/path/to/release.jks
+RELEASE_STORE_PASSWORD=YOUR_STORE_PASSWORD
+RELEASE_KEY_ALIAS=YOUR_KEY_ALIAS
+RELEASE_KEY_PASSWORD=YOUR_KEY_PASSWORD

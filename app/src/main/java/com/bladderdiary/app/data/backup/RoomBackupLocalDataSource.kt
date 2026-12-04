@@ -10,11 +10,10 @@ class RoomBackupLocalDataSource(
     private val clock: () -> Long = { Clock.System.now().toEpochMilliseconds() }
 ) : BackupLocalDataSource {
     private val eventDao = db.voidingEventDao()
-    private val syncQueueDao = db.syncQueueDao()
 
-    override suspend fun exportPayload(userId: String): BackupPlainPayloadV1 {
+    override suspend fun exportPayload(): BackupPlainPayloadV2 {
         val metadata = metadataProvider.current()
-        val records = eventDao.getAllByUserId(userId).map { entity ->
+        val records = eventDao.getAll().map { entity ->
             BackupRecordV1(
                 localId = entity.localId,
                 voidedAtEpochMs = entity.voidedAtEpochMs,
@@ -28,35 +27,28 @@ class RoomBackupLocalDataSource(
                 isNocturia = entity.isNocturia
             )
         }
-        return BackupPlainPayloadV1(
+        return BackupPlainPayloadV2(
             exportedAtEpochMs = clock(),
             sourceAppVersionName = metadata.versionName,
             sourceAppVersionCode = metadata.versionCode,
             sourceDatabaseVersion = metadata.databaseVersion,
-            userId = userId,
             records = records
         )
     }
 
     override suspend fun restorePayload(
-        userId: String,
-        payload: BackupPlainPayloadV1,
+        payload: BackupPlainPayloadV2,
         mode: BackupRestoreMode
     ): BackupRestoreReport {
-        BackupPayloadValidator.validate(payload, userId)
-        val localRecords = eventDao.getAllByUserId(userId)
+        BackupPayloadValidator.validate(payload)
         val plan = BackupRestorePlanner.plan(
-            userId = userId,
-            localRecords = localRecords,
+            localRecords = eventDao.getAll(),
             backupRecords = payload.records,
             mode = mode
         )
         db.withTransaction {
-            if (plan.syncQueueEventLocalIdsToClear.isNotEmpty()) {
-                syncQueueDao.deleteByEventLocalIds(plan.syncQueueEventLocalIdsToClear)
-            }
-            if (plan.deleteExistingUserEvents) {
-                eventDao.deleteAllForUser(userId)
+            if (plan.deleteExistingEvents) {
+                eventDao.deleteAll()
             }
             if (plan.recordsToUpsert.isNotEmpty()) {
                 eventDao.upsertAll(plan.recordsToUpsert)

@@ -3,17 +3,13 @@ package com.bladderdiary.app.data.backup
 import android.util.Log
 import com.bladderdiary.app.data.drive.DriveAuthorizationClient
 import com.bladderdiary.app.data.drive.DriveAuthorizationResult
-import com.bladderdiary.app.domain.model.AuthRepository
 import com.bladderdiary.app.domain.model.BackupRepository
 import com.bladderdiary.app.domain.model.BackupRestorePreview
 import com.bladderdiary.app.domain.model.BackupSettingsState
 import com.bladderdiary.app.worker.BackupWorkScheduler
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
@@ -21,9 +17,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.Clock
 import java.util.UUID
 
-@OptIn(ExperimentalCoroutinesApi::class)
 class BackupRepositoryImpl(
-    private val authRepository: AuthRepository,
     private val backupEngine: BackupEngine,
     private val preferenceStore: BackupPreferenceDataSource,
     private val scheduler: BackupWorkScheduler,
@@ -44,68 +38,48 @@ class BackupRepositoryImpl(
     private var pendingRestore: PendingRestore? = null
     private var pendingPasswordChange: PendingPasswordChange? = null
 
-    override fun observeState(): Flow<BackupSettingsState> =
-        authRepository.sessionFlow.flatMapLatest { session ->
-            if (session == null) {
-                flowOf(BackupSettingsState())
-            } else {
-                combine(
-                    preferenceStore.observe(session.userId),
-                    activeBackupCount.map { it > 0 }
-                ) { storedState, isRunning ->
-                    storedState.copy(isBackupRunning = isRunning)
-                }
-            }
-        }
+    override fun observeState(): Flow<BackupSettingsState> = combine(
+        preferenceStore.observe(),
+        activeBackupCount.map { it > 0 }
+    ) { storedState, isRunning ->
+        storedState.copy(isBackupRunning = isRunning)
+    }
 
     override suspend fun backupToDrive(accessToken: String, passphrase: CharArray): Result<Unit> =
         withBackupInProgress {
-            val userId = currentUserId()
             val result = backupEngine.uploadLatestBackup(
                 accessToken = accessToken,
-                userId = userId,
                 passphrase = passphrase
             ).map { Unit }
-            recordBackupResult(userId, result)
+            recordBackupResult(result)
             result
         }
 
     override suspend fun backupToDriveWithStoredKey(accessToken: String): Result<Unit> =
         withBackupInProgress {
-            val userId = currentUserId()
-            val result = backupEngine.uploadLatestBackupWithStoredKey(
-                accessToken = accessToken,
-                userId = userId
-            ).map { Unit }
-            recordBackupResult(userId, result)
+            val result = backupEngine.uploadLatestBackupWithStoredKey(accessToken).map { Unit }
+            recordBackupResult(result)
             result
         }
 
     override suspend fun createManualBackup(passphrase: CharArray): Result<String> =
         withBackupInProgress {
-            val userId = currentUserId()
-            backupEngine.createBackupEnvelope(
-                userId = userId,
-                passphrase = passphrase
-            )
+            backupEngine.createBackupEnvelope(passphrase)
         }
 
     override suspend fun createManualBackupWithStoredKey(): Result<String> = withBackupInProgress {
-        val userId = currentUserId()
-        backupEngine.createBackupEnvelopeWithStoredKey(userId)
+        backupEngine.createBackupEnvelopeWithStoredKey()
     }
 
     override suspend fun prepareDriveRestore(
         accessToken: String,
         passphrase: CharArray
     ): Result<BackupRestorePreview> = withBackupInProgress {
-        val userId = currentUserId()
         backupEngine.downloadAndDecryptLatestBackup(
             accessToken = accessToken,
-            userId = userId,
             passphrase = passphrase
         ).mapCatching { decryption ->
-            cachePendingRestore(userId, decryption)
+            cachePendingRestore(decryption)
         }
     }
 
@@ -113,13 +87,11 @@ class BackupRepositoryImpl(
         envelopeJson: String,
         passphrase: CharArray
     ): Result<BackupRestorePreview> = withBackupInProgress {
-        val userId = currentUserId()
         backupEngine.decryptEnvelope(
-            userId = userId,
             envelopeJson = envelopeJson,
             passphrase = passphrase
         ).mapCatching { decryption ->
-            cachePendingRestore(userId, decryption)
+            cachePendingRestore(decryption)
         }
     }
 
@@ -127,15 +99,12 @@ class BackupRepositoryImpl(
         accessToken: String,
         currentPassphrase: CharArray
     ): Result<BackupRestorePreview> = withBackupInProgress {
-        val userId = currentUserId()
         backupEngine.downloadAndDecryptLatestBackup(
             accessToken = accessToken,
-            userId = userId,
             passphrase = currentPassphrase
         ).mapCatching { decryption ->
             cachePendingPasswordChange(
                 accessToken = accessToken,
-                userId = userId,
                 decryption = decryption
             )
         }
@@ -143,28 +112,18 @@ class BackupRepositoryImpl(
 
     override suspend fun confirmDriveBackupPasswordChange(newPassphrase: CharArray): Result<Unit> =
         withBackupInProgress {
-            val activeUserId = currentUserId()
             val passwordChange = passwordChangeMutex.withLock {
                 pendingPasswordChange ?: throw IllegalStateException(
                     "비밀번호를 변경할 백업 확인 정보가 없습니다."
                 )
             }
-            if (passwordChange.userId != activeUserId) {
-                passwordChangeMutex.withLock {
-                    pendingPasswordChange = null
-                }
-                return@withBackupInProgress Result.failure(
-                    IllegalStateException("로그인 사용자가 변경되었습니다. 다시 시도해 주세요.")
-                )
-            }
 
             val result = backupEngine.uploadReEncryptedBackup(
                 accessToken = passwordChange.accessToken,
-                userId = passwordChange.userId,
                 decryption = passwordChange.decryption,
                 newPassphrase = newPassphrase
             ).map { Unit }
-            recordBackupResult(passwordChange.userId, result)
+            recordBackupResult(result)
             if (result.isSuccess) {
                 passwordChangeMutex.withLock {
                     if (
@@ -191,7 +150,6 @@ class BackupRepositoryImpl(
             pendingRestore ?: throw IllegalStateException("복원할 백업 미리보기가 없습니다.")
         }
         val result = backupEngine.restoreDecrypted(
-            userId = restore.userId,
             decryption = restore.decryption,
             mode = mode
         )
@@ -212,26 +170,21 @@ class BackupRepositoryImpl(
     }
 
     override suspend fun setAutoBackupEnabled(isEnabled: Boolean): Result<Unit> = runCatching {
-        val userId = currentUserId()
         if (isEnabled) {
-            val state = preferenceStore.read(userId)
+            val state = preferenceStore.read()
             if (!state.isDriveBackupConnected) {
                 throw BackupPermissionException("먼저 백업 비밀번호로 Google Drive 백업을 한 번 만들어주세요.")
             }
-            preferenceStore.setAutoBackupEnabled(userId, true)
+            preferenceStore.setAutoBackupEnabled(true)
             scheduler.request()
         } else {
-            preferenceStore.setAutoBackupEnabled(userId, false)
+            preferenceStore.setAutoBackupEnabled(false)
             scheduler.cancel()
         }
     }
 
     override suspend fun runAutomaticBackup(): Result<Unit> = withBackupInProgress {
-        val session =
-            authRepository.getSession() ?: return@withBackupInProgress Result.success(Unit).also {
-                logInfo("Automatic backup skipped: no active session")
-            }
-        val settings = preferenceStore.read(session.userId)
+        val settings = preferenceStore.read()
         if (!settings.isAutoBackupEnabled) {
             return@withBackupInProgress Result.success(Unit).also {
                 logInfo("Automatic backup skipped: disabled")
@@ -245,7 +198,6 @@ class BackupRepositoryImpl(
             is DriveAuthorizationResult.RequiresUserResolution -> {
                 logWarning("Automatic backup requires user Drive authorization resolution", null)
                 return@withBackupInProgress recordAutomaticFailure(
-                    userId = session.userId,
                     error = BackupPermissionException("Google Drive 권한을 다시 확인해 주세요.")
                 )
             }
@@ -253,7 +205,6 @@ class BackupRepositoryImpl(
             DriveAuthorizationResult.Denied -> {
                 logWarning("Automatic backup Drive authorization denied", null)
                 return@withBackupInProgress recordAutomaticFailure(
-                    userId = session.userId,
                     error = BackupPermissionException("Google Drive 권한이 거부되었습니다.")
                 )
             }
@@ -264,31 +215,22 @@ class BackupRepositoryImpl(
                     null
                 )
                 return@withBackupInProgress recordAutomaticFailure(
-                    userId = session.userId,
                     error = BackupPermissionException(authResult.reason)
                 )
             }
         }
-        val result = backupEngine.uploadLatestBackupWithStoredKey(
-            accessToken = accessToken,
-            userId = session.userId
-        ).map { Unit }
-        recordBackupResult(session.userId, result)
+        val result = backupEngine.uploadLatestBackupWithStoredKey(accessToken).map { Unit }
+        recordBackupResult(result)
         logInfo("Automatic backup finished success=${result.isSuccess}")
         result
     }
 
-    private suspend fun currentUserId(): String =
-        authRepository.getSession()?.userId ?: throw IllegalStateException("로그인이 필요합니다.")
-
     private suspend fun cachePendingRestore(
-        userId: String,
         decryption: BackupEnvelopeDecryption
     ): BackupRestorePreview {
         val preview = decryption.toPreview()
         restoreMutex.withLock {
             pendingRestore = PendingRestore(
-                userId = userId,
                 preview = preview,
                 decryption = decryption
             )
@@ -298,14 +240,12 @@ class BackupRepositoryImpl(
 
     private suspend fun cachePendingPasswordChange(
         accessToken: String,
-        userId: String,
         decryption: BackupEnvelopeDecryption
     ): BackupRestorePreview {
         val preview = decryption.toPreview()
         passwordChangeMutex.withLock {
             pendingPasswordChange = PendingPasswordChange(
                 accessToken = accessToken,
-                userId = userId,
                 preview = preview,
                 decryption = decryption
             )
@@ -323,21 +263,20 @@ class BackupRepositoryImpl(
         deletedRecordCount = payload.records.count { it.isDeleted }
     )
 
-    private suspend fun recordBackupResult(userId: String, result: Result<Unit>) {
+    private suspend fun recordBackupResult(result: Result<Unit>) {
         if (result.isSuccess) {
-            preferenceStore.markBackupSuccess(userId, clock())
+            preferenceStore.markBackupSuccess(clock())
         } else {
             preferenceStore.markBackupFailure(
-                userId = userId,
                 failedAtEpochMs = clock(),
                 message = result.exceptionOrNull()?.message
             )
         }
     }
 
-    private suspend fun recordAutomaticFailure(userId: String, error: Throwable): Result<Unit> {
+    private suspend fun recordAutomaticFailure(error: Throwable): Result<Unit> {
         val result = Result.failure<Unit>(error)
-        recordBackupResult(userId, result)
+        recordBackupResult(result)
         return result
     }
 
@@ -353,14 +292,12 @@ class BackupRepositoryImpl(
     }
 
     private data class PendingRestore(
-        val userId: String,
         val preview: BackupRestorePreview,
         val decryption: BackupEnvelopeDecryption
     )
 
     private data class PendingPasswordChange(
         val accessToken: String,
-        val userId: String,
         val preview: BackupRestorePreview,
         val decryption: BackupEnvelopeDecryption
     )

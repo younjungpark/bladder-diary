@@ -22,4 +22,7 @@ interface DriveAuthorizationClient {
     suspend fun authorizeDriveAppData(): DriveAuthorizationResult
     fun parseAuthorizationResult(data: Intent?): DriveAuthorizationResult
     suspend fun clearCachedToken()
+
+    /** 이 앱에 준 Drive 권한을 해제한다. Drive에 있는 백업 파일은 지우지 않는다. */
+    suspend fun revokeDriveAccess(): Result<Unit>
 }

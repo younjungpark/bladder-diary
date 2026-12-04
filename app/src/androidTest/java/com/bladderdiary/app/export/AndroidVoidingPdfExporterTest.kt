@@ -6,7 +6,6 @@ import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import androidx.test.platform.app.InstrumentationRegistry
-import com.bladderdiary.app.domain.model.SyncState
 import com.bladderdiary.app.domain.model.VoidingEvent
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.LocalDate
@@ -92,11 +91,9 @@ class AndroidVoidingPdfExporterTest {
         memo: String?
     ): VoidingEvent = VoidingEvent(
         localId = localId,
-        userId = "user-1",
         voidedAtEpochMs = voidedAtEpochMs,
         localDate = localDate,
         isDeleted = false,
-        syncState = SyncState.SYNCED,
         updatedAtEpochMs = voidedAtEpochMs,
         memo = memo,
         volumeMl = volumeMl,

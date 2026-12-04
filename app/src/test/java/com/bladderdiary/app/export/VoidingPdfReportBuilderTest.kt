@@ -1,6 +1,5 @@
 package com.bladderdiary.app.export
 
-import com.bladderdiary.app.domain.model.SyncState
 import com.bladderdiary.app.domain.model.VoidingEvent
 import kotlinx.datetime.LocalDate
 import org.junit.Assert.assertEquals
@@ -139,11 +138,9 @@ class VoidingPdfReportBuilderTest {
         isNocturia: Boolean
     ): VoidingEvent = VoidingEvent(
         localId = localId,
-        userId = "user-1",
         voidedAtEpochMs = voidedAtEpochMs,
         localDate = localDate,
         isDeleted = false,
-        syncState = SyncState.SYNCED,
         updatedAtEpochMs = voidedAtEpochMs,
         memo = memo,
         volumeMl = volumeMl,

@@ -116,21 +116,6 @@ internal fun MainContent(
                 )
             }
 
-            if (state.pendingSyncError != null && state.pendingSyncCount > 0) {
-                item {
-                    InlineNotice(
-                        palette = palette,
-                        text = state.pendingSyncError.let { rawError ->
-                            if (rawError.isLikelyOfflineSyncError()) {
-                                "오프라인 상태입니다. 연결되면 자동으로 동기화됩니다."
-                            } else {
-                                "동기화 오류: ${rawError.toUiErrorText()}"
-                            }
-                        }
-                    )
-                }
-            }
-
             item {
                 SectionHeader(
                     title = if (state.selectedDate == today) "오늘의 기록" else "선택한 날짜의 기록",
@@ -916,21 +901,6 @@ private fun SmallBadge(text: String, containerColor: Color, contentColor: Color)
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
-        )
-    }
-}
-
-@Composable
-private fun InlineNotice(palette: HomePalette, text: String) {
-    Surface(
-        color = palette.warningBackground,
-        shape = RoundedCornerShape(20.dp)
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodySmall,
-            color = palette.warningText,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
         )
     }
 }

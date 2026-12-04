@@ -5,11 +5,9 @@ import com.bladderdiary.app.domain.model.VoidingEvent
 
 fun VoidingEventEntity.toDomain(): VoidingEvent = VoidingEvent(
     localId = localId,
-    userId = userId,
     voidedAtEpochMs = voidedAtEpochMs,
     localDate = localDate,
     isDeleted = isDeleted,
-    syncState = syncState,
     updatedAtEpochMs = updatedAtEpochMs,
     memo = memo,
     volumeMl = volumeMl,

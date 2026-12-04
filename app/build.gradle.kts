@@ -25,21 +25,10 @@ android {
         applicationId = "com.chausoft.bladderdiary"
         minSdk = 26
         targetSdk = 36
-        versionCode = 23
-        versionName = "1.0.8"
+        versionCode = 24
+        versionName = "1.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-
-        val supabaseUrl = localProps.getProperty("SUPABASE_URL", "")
-        val supabaseAnonKey = localProps.getProperty("SUPABASE_ANON_KEY", "")
-        val supabaseRedirectUri = localProps.getProperty(
-            "SUPABASE_REDIRECT_URI",
-            "bladderdiary://auth/callback"
-        )
-
-        buildConfigField("String", "SUPABASE_URL", "\"$supabaseUrl\"")
-        buildConfigField("String", "SUPABASE_ANON_KEY", "\"$supabaseAnonKey\"")
-        buildConfigField("String", "SUPABASE_REDIRECT_URI", "\"$supabaseRedirectUri\"")
     }
 
     signingConfigs {
@@ -116,8 +105,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-process:2.8.4")
     implementation("androidx.activity:activity-compose:1.9.1")
     implementation("androidx.navigation:navigation-compose:2.7.7")
-    implementation("androidx.browser:browser:1.8.0")
-    implementation("com.google.android.gms:play-services-auth:21.2.0")
+    implementation("com.google.android.gms:play-services-auth:21.4.0")
 
     // Splash Screen API
     implementation("androidx.core:core-splashscreen:1.0.1")
@@ -147,7 +135,6 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.8.1")
-    testImplementation("io.ktor:ktor-client-mock:2.3.12")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")

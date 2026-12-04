@@ -2,94 +2,66 @@ package com.bladderdiary.app.data.backup
 
 import com.bladderdiary.app.data.drive.DriveBackupFileClient
 import com.bladderdiary.app.data.drive.DriveBackupFileMetadata
+import java.util.UUID
 
 class BackupEngine(
     private val localDataSource: BackupLocalDataSource,
     private val backupDekStore: BackupDekStore,
     private val driveBackupFileClient: DriveBackupFileClient,
-    private val envelopeFactory: BackupEnvelopeFactory = BackupEnvelopeFactory()
+    private val envelopeFactory: BackupEnvelopeFactory = BackupEnvelopeFactory(),
+    private val backupKeyIdGenerator: () -> String = { UUID.randomUUID().toString() }
 ) {
-    suspend fun createBackupEnvelope(userId: String, passphrase: CharArray): Result<String> =
-        runCatching {
-            val payload = localDataSource.exportPayload(userId)
-            val existingDek = backupDekStore.load(userId)?.dekBytes
-            val creation = envelopeFactory.createWithPassword(
-                payload = payload,
-                passphrase = passphrase,
-                existingDekBytes = existingDek
-            )
-            backupDekStore.save(
-                userId = userId,
-                storedBackupDek = StoredBackupDek(
-                    dekBytes = creation.dekBytes,
-                    passwordEnvelope = creation.passwordEnvelope
-                )
-            )
-            creation.envelopeJson
-        }
-
-    suspend fun createBackupEnvelopeWithStoredKey(userId: String): Result<String> = runCatching {
-        val storedBackupDek = backupDekStore.load(userId) ?: throw BackupMissingLocalKeyException()
-        val payload = localDataSource.exportPayload(userId)
-        envelopeFactory.createWithStoredKey(
+    /**
+     * 백업 비밀번호로 새 백업을 만든다.
+     *
+     * 저장된 백업 키가 있으면 같은 DEK와 백업 키 식별자를 다시 쓰고, 비밀번호 래핑만 새로 만든다.
+     */
+    suspend fun createBackupEnvelope(passphrase: CharArray): Result<String> = runCatching {
+        val payload = localDataSource.exportPayload()
+        val existing = backupDekStore.load()
+        val creation = envelopeFactory.createWithPassword(
             payload = payload,
+            passphrase = passphrase,
+            backupKeyId = existing?.backupKeyId ?: backupKeyIdGenerator(),
+            existingDekBytes = existing?.dekBytes
+        )
+        backupDekStore.save(creation.toStoredBackupDek())
+        creation.envelopeJson
+    }
+
+    suspend fun createBackupEnvelopeWithStoredKey(): Result<String> = runCatching {
+        val storedBackupDek = backupDekStore.load() ?: throw BackupMissingLocalKeyException()
+        envelopeFactory.createWithStoredKey(
+            payload = localDataSource.exportPayload(),
             storedBackupDek = storedBackupDek
         ).envelopeJson
     }
 
-    suspend fun restoreFromEnvelope(
-        userId: String,
-        envelopeJson: String,
-        passphrase: CharArray,
-        mode: BackupRestoreMode = BackupRestoreMode.MERGE
-    ): Result<BackupRestoreReport> = runCatching {
-        val decryption = envelopeFactory.decrypt(
-            envelopeJson = envelopeJson,
-            passphrase = passphrase,
-            targetUserId = userId
-        )
-        val report = localDataSource.restorePayload(
-            userId = userId,
-            payload = decryption.payload,
-            mode = mode
-        )
-        backupDekStore.save(
-            userId = userId,
-            storedBackupDek = StoredBackupDek(
-                dekBytes = decryption.dekBytes,
-                passwordEnvelope = decryption.passwordEnvelope
-            )
-        )
-        report
-    }
-
     suspend fun decryptEnvelope(
-        userId: String,
         envelopeJson: String,
         passphrase: CharArray
     ): Result<BackupEnvelopeDecryption> = runCatching {
         envelopeFactory.decrypt(
             envelopeJson = envelopeJson,
             passphrase = passphrase,
-            targetUserId = userId
+            legacyBackupKeyId = backupDekStore.loadLegacyBackupKeyId()
         )
     }
 
+    /** 복호화한 백업을 기기에 반영하고, 이후 백업이 복원한 백업의 키와 비밀번호를 쓰게 한다. */
     suspend fun restoreDecrypted(
-        userId: String,
         decryption: BackupEnvelopeDecryption,
         mode: BackupRestoreMode = BackupRestoreMode.MERGE
     ): Result<BackupRestoreReport> = runCatching {
         val report = localDataSource.restorePayload(
-            userId = userId,
             payload = decryption.payload,
             mode = mode
         )
         backupDekStore.save(
-            userId = userId,
-            storedBackupDek = StoredBackupDek(
+            StoredBackupDek(
                 dekBytes = decryption.dekBytes,
-                passwordEnvelope = decryption.passwordEnvelope
+                passwordEnvelope = decryption.passwordEnvelope,
+                backupKeyId = decryption.backupKeyId
             )
         )
         report
@@ -97,13 +69,9 @@ class BackupEngine(
 
     suspend fun uploadLatestBackup(
         accessToken: String,
-        userId: String,
         passphrase: CharArray
     ): Result<DriveBackupFileMetadata> = runCatching {
-        val envelopeJson = createBackupEnvelope(
-            userId = userId,
-            passphrase = passphrase
-        ).getOrThrow()
+        val envelopeJson = createBackupEnvelope(passphrase).getOrThrow()
         driveBackupFileClient.uploadLatestBackup(
             accessToken = accessToken,
             backupJson = envelopeJson
@@ -111,10 +79,9 @@ class BackupEngine(
     }
 
     suspend fun uploadLatestBackupWithStoredKey(
-        accessToken: String,
-        userId: String
+        accessToken: String
     ): Result<DriveBackupFileMetadata> = runCatching {
-        val envelopeJson = createBackupEnvelopeWithStoredKey(userId).getOrThrow()
+        val envelopeJson = createBackupEnvelopeWithStoredKey().getOrThrow()
         driveBackupFileClient.uploadLatestBackup(
             accessToken = accessToken,
             backupJson = envelopeJson
@@ -123,7 +90,6 @@ class BackupEngine(
 
     suspend fun uploadReEncryptedBackup(
         accessToken: String,
-        userId: String,
         decryption: BackupEnvelopeDecryption,
         newPassphrase: CharArray
     ): Result<DriveBackupFileMetadata> = runCatching {
@@ -135,41 +101,24 @@ class BackupEngine(
             accessToken = accessToken,
             backupJson = creation.envelopeJson
         )
-        backupDekStore.save(
-            userId = userId,
-            storedBackupDek = StoredBackupDek(
-                dekBytes = creation.dekBytes.copyOf(),
-                passwordEnvelope = creation.passwordEnvelope
-            )
-        )
+        backupDekStore.save(creation.toStoredBackupDek())
         metadata
-    }
-
-    suspend fun restoreLatestBackup(
-        accessToken: String,
-        userId: String,
-        passphrase: CharArray,
-        mode: BackupRestoreMode = BackupRestoreMode.MERGE
-    ): Result<BackupRestoreReport> = runCatching {
-        val envelopeJson = driveBackupFileClient.downloadLatestBackup(accessToken)
-        restoreFromEnvelope(
-            userId = userId,
-            envelopeJson = envelopeJson,
-            passphrase = passphrase,
-            mode = mode
-        ).getOrThrow()
     }
 
     suspend fun downloadAndDecryptLatestBackup(
         accessToken: String,
-        userId: String,
         passphrase: CharArray
     ): Result<BackupEnvelopeDecryption> = runCatching {
         val envelopeJson = driveBackupFileClient.downloadLatestBackup(accessToken)
         decryptEnvelope(
-            userId = userId,
             envelopeJson = envelopeJson,
             passphrase = passphrase
         ).getOrThrow()
     }
+
+    private fun BackupEnvelopeCreation.toStoredBackupDek(): StoredBackupDek = StoredBackupDek(
+        dekBytes = dekBytes.copyOf(),
+        passwordEnvelope = passwordEnvelope,
+        backupKeyId = backupKeyId
+    )
 }

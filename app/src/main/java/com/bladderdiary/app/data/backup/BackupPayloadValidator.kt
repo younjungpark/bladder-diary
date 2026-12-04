@@ -3,10 +3,7 @@ package com.bladderdiary.app.data.backup
 import kotlinx.datetime.LocalDate
 
 object BackupPayloadValidator {
-    fun validate(payload: BackupPlainPayloadV1, targetUserId: String) {
-        if (payload.userId != targetUserId) {
-            throw BackupValidationException("현재 사용자와 다른 백업 파일입니다.")
-        }
+    fun validate(payload: BackupPlainPayloadV2) {
         if (payload.sourceDatabaseVersion <= 0) {
             throw BackupValidationException("백업 데이터베이스 버전이 올바르지 않습니다.")
         }

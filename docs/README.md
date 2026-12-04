@@ -10,7 +10,7 @@
 - `exec-plans/`
   진행 중 계획, 완료 기록, 기술 부채 추적
 - `product-specs/`
-  설정, 동기화, 내보내기 같은 사용자 관점 계약 문서
+  설정, 백업, 내보내기 같은 사용자 관점 계약 문서
 - `testing/`
   테스트와 검증 관련 상세 문서
 - `references/`
@@ -26,10 +26,8 @@
 - `SMOKE_TEST.md`
 - `TEST_COVERAGE.md`
 - `product-specs/index.md`
-- `product-specs/oauth-configuration.md`
 - `design-docs/google-drive-backup-restore.md`
 - `testing/google-drive-backup-restore-qa.md`
-- `testing/email-auth-qa.md`
 - `testing/README.md`
 
 ## 운영 원칙

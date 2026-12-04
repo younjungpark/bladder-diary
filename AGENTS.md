@@ -18,8 +18,8 @@
 
 - Kotlin 소스나 테스트를 수정하거나 명명 규칙, import, KDoc, 포맷에 영향이 있을 때는 `docs/CODING_RULES.md`를 연다.
 - 앱 구조, 계층 책임, 패키지 분리, 의존성 초기화 흐름을 확인할 때는 `docs/DESIGN.md`, `docs/design-docs/index.md`, `app/src/main/java/com/bladderdiary/app/core/AppGraph.kt`를 먼저 본다.
-- 인증, PIN, E2EE, 계정 전환, 비밀값 처리에 영향이 있을 때는 `docs/SECURITY.md`와 `docs/product-specs/configuration-reference.md`를 연다.
-- 동기화, WorkManager, 오프라인 처리, 타임존 기준, PDF 내보내기, 테스트 신뢰성에 영향이 있을 때는 `docs/RELIABILITY.md`와 `docs/testing/README.md`를 연다.
+- PIN, 백업 암호화, 1.0.x 데이터 이관, 비밀값 처리에 영향이 있을 때는 `docs/SECURITY.md`와 `docs/product-specs/configuration-reference.md`를 연다.
+- 백업·복원, WorkManager, 앱 시작 준비, 타임존 기준, PDF 내보내기, 테스트 신뢰성에 영향이 있을 때는 `docs/RELIABILITY.md`와 `docs/testing/README.md`를 연다.
 - 릴리즈 APK, 서명, 배포 전 점검이 필요할 때만 `docs/product-specs/configuration-reference.md`, `doc/store_release_checklist.md`, `app/build.gradle.kts`를 연다.
 - 개인정보, 의료 고지, 상표 정책에 영향이 있을 때만 `PRIVACY_POLICY.md`, `MEDICAL_DISCLAIMER.md`, `TRADEMARK_POLICY.md`를 연다.
 - 작업이 여러 패키지나 여러 계층에 걸치면 `docs/PLANS.md`와 `docs/exec-plans/active/`의 관련 문서 1개만 연다.
@@ -31,8 +31,6 @@
   빌드 캐시와 내부 메타데이터는 기본 진입 경로가 아니다.
 - `app/build/`
   생성 산출물은 문제 재현이나 결과 확인이 필요할 때만 본다.
-- `supabase/`
-  스키마, 인증, 동기화 변경이 아닐 때는 기본 탐색에서 제외한다.
 - `doc/store_release_checklist.md`
   릴리즈 작업이 아닐 때는 기본 진입 문서가 아니다.
 - `docs/exec-plans/completed/`

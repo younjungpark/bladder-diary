@@ -17,9 +17,9 @@
 ## 선택적으로 볼 문서
 
 - `SECURITY.md`
-  인증, PIN, E2EE 흐름이 중요할 때만 연다.
+  PIN, 백업 암호화, 1.0.x 이관 흐름이 중요할 때만 연다.
 - `RELIABILITY.md`
-  동기화, WorkManager, 검증 기준이 중요할 때만 연다.
+  백업·복원, WorkManager, 앱 시작 준비, 검증 기준이 중요할 때만 연다.
 - `product-specs/index.md`
   설정값이나 사용자 관점 계약을 함께 봐야 할 때만 연다.
 - `exec-plans/completed/`

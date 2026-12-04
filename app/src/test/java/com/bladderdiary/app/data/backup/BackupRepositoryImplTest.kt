@@ -5,11 +5,7 @@ import com.bladderdiary.app.data.drive.DriveAuthorizationClient
 import com.bladderdiary.app.data.drive.DriveAuthorizationResult
 import com.bladderdiary.app.data.drive.DriveBackupFileClient
 import com.bladderdiary.app.data.drive.DriveBackupFileMetadata
-import com.bladderdiary.app.domain.model.AuthRepository
-import com.bladderdiary.app.domain.model.AuthResult
 import com.bladderdiary.app.domain.model.BackupSettingsState
-import com.bladderdiary.app.domain.model.SocialProvider
-import com.bladderdiary.app.domain.model.UserSession
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
@@ -72,10 +68,9 @@ class BackupRepositoryImplTest {
         preferences: FakeBackupPreferenceDataSource,
         driveAuthorizationClientProvider: () -> DriveAuthorizationClient
     ): BackupRepositoryImpl = BackupRepositoryImpl(
-        authRepository = FakeAuthRepository(),
         backupEngine = BackupEngine(
             localDataSource = FakeRepositoryBackupLocalDataSource(),
-            backupDekStore = FakeRepositoryBackupDekStore(),
+            backupDekStore = FakeBackupDekStore(),
             driveBackupFileClient = FakeRepositoryDriveBackupFileClient()
         ),
         preferenceStore = preferences,
@@ -87,54 +82,19 @@ class BackupRepositoryImplTest {
     )
 }
 
-private class FakeAuthRepository : AuthRepository {
-    private val sessionState = MutableStateFlow<UserSession?>(
-        UserSession(userId = "user-1", accessToken = "access", refreshToken = "refresh")
-    )
-
-    override val sessionFlow: Flow<UserSession?> = sessionState
-
-    override suspend fun signUp(
-        email: String,
-        password: String
-    ): Result<com.bladderdiary.app.domain.model.SignUpResult> =
-        Result.success(com.bladderdiary.app.domain.model.SignUpResult("user-1", false))
-
-    override suspend fun signIn(email: String, password: String): Result<AuthResult> =
-        Result.success(AuthResult(userId = "user-1"))
-
-    override suspend fun signInWithSocial(
-        provider: SocialProvider,
-        attemptId: String
-    ): Result<Unit> = Result.success(Unit)
-
-    override suspend fun handleOAuthCallback(callbackUrl: String): Result<AuthResult> =
-        Result.success(AuthResult(userId = "user-1"))
-
-    override suspend fun signOut() {
-        sessionState.value = null
-    }
-
-    override suspend fun getSession(): UserSession? = sessionState.value
-
-    override suspend fun refreshSession(staleAccessToken: String?): Result<UserSession> =
-        sessionState.value?.let { Result.success(it) }
-            ?: Result.failure(IllegalStateException("로그인이 필요합니다."))
-}
-
 private class FakeBackupPreferenceDataSource(initialState: BackupSettingsState) :
     BackupPreferenceDataSource {
     val state = MutableStateFlow(initialState)
 
-    override fun observe(userId: String): Flow<BackupSettingsState> = state
+    override fun observe(): Flow<BackupSettingsState> = state
 
-    override suspend fun read(userId: String): BackupSettingsState = state.value
+    override suspend fun read(): BackupSettingsState = state.value
 
-    override suspend fun setAutoBackupEnabled(userId: String, isEnabled: Boolean) {
+    override suspend fun setAutoBackupEnabled(isEnabled: Boolean) {
         state.value = state.value.copy(isAutoBackupEnabled = isEnabled)
     }
 
-    override suspend fun markBackupSuccess(userId: String, completedAtEpochMs: Long) {
+    override suspend fun markBackupSuccess(completedAtEpochMs: Long) {
         state.value = state.value.copy(
             isDriveBackupConnected = true,
             lastBackupSuccessEpochMs = completedAtEpochMs,
@@ -143,18 +103,14 @@ private class FakeBackupPreferenceDataSource(initialState: BackupSettingsState) 
         )
     }
 
-    override suspend fun markBackupFailure(
-        userId: String,
-        failedAtEpochMs: Long,
-        message: String?
-    ) {
+    override suspend fun markBackupFailure(failedAtEpochMs: Long, message: String?) {
         state.value = state.value.copy(
             lastBackupFailureEpochMs = failedAtEpochMs,
             lastBackupErrorMessage = message
         )
     }
 
-    override suspend fun clearUser(userId: String) {
+    override suspend fun clear() {
         state.value = BackupSettingsState()
     }
 }
@@ -180,21 +136,21 @@ private class FakeDriveAuthorizationClient(
         authorizationResult
 
     override suspend fun clearCachedToken() = Unit
+
+    override suspend fun revokeDriveAccess(): Result<Unit> = Result.success(Unit)
 }
 
 private class FakeRepositoryBackupLocalDataSource : BackupLocalDataSource {
-    override suspend fun exportPayload(userId: String): BackupPlainPayloadV1 = BackupPlainPayloadV1(
+    override suspend fun exportPayload(): BackupPlainPayloadV2 = BackupPlainPayloadV2(
         exportedAtEpochMs = 1_000L,
-        sourceAppVersionName = "1.0.5",
-        sourceAppVersionCode = 16,
-        sourceDatabaseVersion = 1,
-        userId = userId,
+        sourceAppVersionName = "1.1.0",
+        sourceAppVersionCode = 24,
+        sourceDatabaseVersion = 9,
         records = emptyList()
     )
 
     override suspend fun restorePayload(
-        userId: String,
-        payload: BackupPlainPayloadV1,
+        payload: BackupPlainPayloadV2,
         mode: BackupRestoreMode
     ): BackupRestoreReport = BackupRestoreReport(
         mode = mode,
@@ -203,14 +159,6 @@ private class FakeRepositoryBackupLocalDataSource : BackupLocalDataSource {
         keptLocalNewerCount = 0,
         deletedExistingCount = 0
     )
-}
-
-private class FakeRepositoryBackupDekStore : BackupDekStore {
-    override suspend fun save(userId: String, storedBackupDek: StoredBackupDek) = Unit
-
-    override suspend fun load(userId: String): StoredBackupDek? = null
-
-    override suspend fun clear(userId: String) = Unit
 }
 
 private class FakeRepositoryDriveBackupFileClient : DriveBackupFileClient {

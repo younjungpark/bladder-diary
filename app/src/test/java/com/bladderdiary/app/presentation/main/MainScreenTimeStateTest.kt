@@ -1,6 +1,5 @@
 package com.bladderdiary.app.presentation.main
 
-import com.bladderdiary.app.domain.model.SyncState
 import com.bladderdiary.app.domain.model.VoidingEvent
 import kotlinx.datetime.Instant
 import kotlinx.datetime.LocalDate
@@ -50,14 +49,12 @@ class MainScreenTimeStateTest {
     fun `기존 기록 수정 시 저장된 시각이 편집 상태에 반영된다`() {
         val event = VoidingEvent(
             localId = "event-1",
-            userId = "user-1",
             voidedAtEpochMs = LocalDateTime(
                 date = LocalDate(2026, 3, 29),
                 time = LocalTime(hour = 21, minute = 5)
             ).toInstant(TimeZone.currentSystemDefault()).toEpochMilliseconds(),
             localDate = "2026-03-29",
             isDeleted = false,
-            syncState = SyncState.SYNCED,
             updatedAtEpochMs = Instant.parse("2026-03-29T12:00:00Z").toEpochMilliseconds(),
             memo = null,
             volumeMl = 200,

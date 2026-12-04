@@ -3,12 +3,10 @@ package com.bladderdiary.app.presentation.main
 import com.bladderdiary.app.MainDispatcherRule
 import com.bladderdiary.app.data.backup.BackupRestoreMode
 import com.bladderdiary.app.data.backup.BackupRestoreReport
+import com.bladderdiary.app.domain.model.AppDataResetRepository
 import com.bladderdiary.app.domain.model.BackupRepository
 import com.bladderdiary.app.domain.model.BackupRestorePreview
 import com.bladderdiary.app.domain.model.BackupSettingsState
-import com.bladderdiary.app.domain.model.CloudSyncPreference
-import com.bladderdiary.app.domain.model.SyncReport
-import com.bladderdiary.app.domain.model.SyncState
 import com.bladderdiary.app.domain.model.VoidingEvent
 import com.bladderdiary.app.domain.model.VoidingRepository
 import com.bladderdiary.app.domain.usecase.AddVoidingEventUseCase
@@ -296,17 +294,38 @@ class MainViewModelTest {
     }
 
     @Test
-    fun `클라우드 동기화 설정 변경 시 저장소를 호출하고 상태를 갱신한다`() = runTest {
-        val repository = FakeVoidingRepository()
-        val viewModel = createViewModel(repository, FakeVoidingPdfExporter())
+    fun `앱 데이터 초기화 성공 시 초기화 메시지를 노출한다`() = runTest {
+        val resetRepository = FakeAppDataResetRepository()
+        val viewModel = createViewModel(
+            repository = FakeVoidingRepository(),
+            exporter = FakeVoidingPdfExporter(),
+            appDataResetRepository = resetRepository
+        )
 
-        viewModel.setCloudSyncEnabled(true)
+        viewModel.resetAppData()
         advanceUntilIdle()
 
-        assertEquals(true, repository.cloudSyncPreference.value.isEnabled)
-        assertEquals(true, repository.cloudSyncPreference.value.hasUserChoice)
-        assertEquals(0, repository.fetchAndSyncAllCallCount)
-        assertEquals("클라우드 동기화를 켰습니다.", viewModel.uiState.value.message)
+        assertEquals(1, resetRepository.callCount)
+        assertFalse(viewModel.uiState.value.isResettingAppData)
+        assertEquals("앱 데이터를 초기화했습니다.", viewModel.uiState.value.message)
+    }
+
+    @Test
+    fun `앱 데이터 초기화 실패 시 오류 메시지를 노출한다`() = runTest {
+        val resetRepository = FakeAppDataResetRepository().apply {
+            result = Result.failure(IllegalStateException("초기화 실패"))
+        }
+        val viewModel = createViewModel(
+            repository = FakeVoidingRepository(),
+            exporter = FakeVoidingPdfExporter(),
+            appDataResetRepository = resetRepository
+        )
+
+        viewModel.resetAppData()
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.isResettingAppData)
+        assertEquals("초기화 실패", viewModel.uiState.value.message)
     }
 
     @Test
@@ -429,18 +448,13 @@ class MainViewModelTest {
         assertNull(viewModel.uiState.value.pendingRestorePreview)
         assertEquals(BackupRestoreMode.MERGE, backupRepository.lastRestoreMode)
         assertEquals("백업과 합치기를 완료했습니다. 3건을 반영했습니다.", viewModel.uiState.value.message)
-        assertTrue(viewModel.uiState.value.shouldShowRestoreCloudUploadNotice)
-
-        viewModel.setCloudSyncEnabled(true)
-        advanceUntilIdle()
-
-        assertTrue(viewModel.uiState.value.message.orEmpty().contains("복원 기록 암호화 업로드"))
     }
 
     private fun createViewModel(
         repository: FakeVoidingRepository,
         exporter: FakeVoidingPdfExporter,
-        backupRepository: FakeBackupRepository = FakeBackupRepository()
+        backupRepository: FakeBackupRepository = FakeBackupRepository(),
+        appDataResetRepository: FakeAppDataResetRepository = FakeAppDataResetRepository()
     ): MainViewModel = MainViewModel(
         addVoidingEventUseCase = AddVoidingEventUseCase(repository),
         getDailyEventsUseCase = GetDailyEventsUseCase(repository),
@@ -449,16 +463,15 @@ class MainViewModelTest {
         updateVoidingEventUseCase = UpdateVoidingEventUseCase(repository),
         voidingPdfExporter = exporter,
         voidingRepository = repository,
-        backupRepository = backupRepository
+        backupRepository = backupRepository,
+        appDataResetRepository = appDataResetRepository
     )
 
     private fun sampleEvent(): VoidingEvent = VoidingEvent(
         localId = "event-1",
-        userId = "user-1",
         voidedAtEpochMs = 1_000L,
         localDate = "2026-03-01",
         isDeleted = false,
-        syncState = SyncState.SYNCED,
         updatedAtEpochMs = 1_000L,
         memo = "메모",
         volumeMl = 250,
@@ -621,19 +634,9 @@ private class FakeVoidingRepository : VoidingRepository {
     var deleteResult: Result<Unit> = Result.success(Unit)
     var lastDeletedLocalId: String? = null
     val deletedLocalIds = mutableListOf<String>()
-    var fetchAndSyncAllCallCount: Int = 0
-    val cloudSyncPreference = MutableStateFlow(
-        CloudSyncPreference(
-            isEnabled = false,
-            hasUserChoice = true
-        )
-    )
     val defaultUrgency = MutableStateFlow(3)
     private val events = MutableStateFlow<List<VoidingEvent>>(emptyList())
     private val count = MutableStateFlow(0)
-    private val pendingCount = MutableStateFlow(0)
-    private val pendingError = MutableStateFlow<String?>(null)
-    private val isSyncing = MutableStateFlow(false)
 
     override suspend fun addNow(
         urgency: Int,
@@ -705,14 +708,6 @@ private class FakeVoidingRepository : VoidingRepository {
     override fun observeMonthlyCounts(yearMonth: String): Flow<Map<LocalDate, Int>> =
         MutableStateFlow(emptyMap())
 
-    override fun observePendingSyncCount(): Flow<Int> = pendingCount
-
-    override fun observePendingSyncError(): Flow<String?> = pendingError
-
-    override fun observeSyncInProgress(): Flow<Boolean> = isSyncing
-
-    override fun observeCloudSyncPreference(): Flow<CloudSyncPreference> = cloudSyncPreference
-
     override fun observeDefaultUrgency(): Flow<Int> = defaultUrgency
 
     override suspend fun delete(localId: String): Result<Unit> {
@@ -720,21 +715,14 @@ private class FakeVoidingRepository : VoidingRepository {
         deletedLocalIds += localId
         return deleteResult
     }
+}
 
-    override suspend fun fetchAndSyncAll(): Result<Unit> {
-        fetchAndSyncAllCallCount += 1
-        return Result.success(Unit)
-    }
+private class FakeAppDataResetRepository : AppDataResetRepository {
+    var result: Result<Unit> = Result.success(Unit)
+    var callCount: Int = 0
 
-    override suspend fun syncPending(): Result<SyncReport> = Result.success(SyncReport(0, 0))
-
-    override suspend fun requeueAllForUpload(): Result<Unit> = Result.success(Unit)
-
-    override suspend fun setCloudSyncEnabled(isEnabled: Boolean): Result<Unit> {
-        cloudSyncPreference.value = CloudSyncPreference(
-            isEnabled = isEnabled,
-            hasUserChoice = true
-        )
-        return Result.success(Unit)
+    override suspend fun resetAppData(): Result<Unit> {
+        callCount += 1
+        return result
     }
 }

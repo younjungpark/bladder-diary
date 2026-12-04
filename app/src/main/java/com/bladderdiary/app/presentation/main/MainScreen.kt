@@ -35,7 +35,6 @@ import com.bladderdiary.app.data.drive.DriveAuthorizationClient
 import com.bladderdiary.app.data.drive.DriveAuthorizationResult
 import com.bladderdiary.app.domain.model.DEFAULT_URGENCY
 import com.bladderdiary.app.domain.model.VoidingEvent
-import com.bladderdiary.app.presentation.privacy.SensitiveCloudNoticeDialog
 import kotlinx.coroutines.launch
 import kotlinx.datetime.Clock
 import kotlinx.datetime.Instant
@@ -47,30 +46,18 @@ import kotlinx.datetime.toLocalDateTime
 @Composable
 fun MainScreen(
     viewModel: MainViewModel,
-    currentAccountLabel: String?,
     isPinSet: Boolean,
-    isE2eeEnabled: Boolean,
-    isE2eeChecking: Boolean,
-    e2eeNoticeMessage: String?,
-    isDeletingAccount: Boolean,
-    accountDeletionErrorMessage: String?,
     driveAuthorizationClientProvider: () -> DriveAuthorizationClient,
     diagnosticLogProvider: suspend () -> String,
     onShowCalendar: () -> Unit,
     onTogglePin: () -> Unit,
-    onOpenE2eeSettings: () -> Unit,
-    onSetCloudSyncEnabled: (Boolean) -> Unit,
-    onConsumeE2eeNotice: () -> Unit,
-    onConsumeAccountDeletionError: () -> Unit,
-    onDeleteAccount: () -> Unit,
-    onSignOut: () -> Unit
+    onOpenPrivacyNotice: () -> Unit
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
     val palette = rememberHomePalette()
-    val syncStatus = state.toHomeSyncStatus(palette)
     val backupStatus = state.toHomeBackupStatus(palette)
     val today = rememberCurrentLocalDate()
 
@@ -89,9 +76,7 @@ fun MainScreen(
     var pdfStartDate by remember(state.selectedDate) { mutableStateOf(state.selectedDate) }
     var pdfEndDate by remember(state.selectedDate) { mutableStateOf(state.selectedDate) }
     var pdfIncludeMemo by remember { mutableStateOf(false) }
-    var showAccountDeletionDialog by rememberSaveable { mutableStateOf(false) }
-    var showCloudDataNoticeDialog by rememberSaveable { mutableStateOf(false) }
-    var showCloudSyncDialog by rememberSaveable { mutableStateOf(false) }
+    var showAppDataResetDialog by rememberSaveable { mutableStateOf(false) }
     var showBackupRestoreDialog by rememberSaveable { mutableStateOf(false) }
     var backupPasswordPurpose by remember { mutableStateOf<BackupPasswordPurpose?>(null) }
     var authorizedDriveAccessToken by remember { mutableStateOf<String?>(null) }
@@ -348,19 +333,6 @@ fun MainScreen(
         viewModel.consumeMessage()
     }
 
-    LaunchedEffect(e2eeNoticeMessage) {
-        val msg = e2eeNoticeMessage ?: return@LaunchedEffect
-        snackbarHostState.showSnackbar(msg)
-        onConsumeE2eeNotice()
-    }
-
-    LaunchedEffect(accountDeletionErrorMessage) {
-        val msg = accountDeletionErrorMessage ?: return@LaunchedEffect
-        showAccountDeletionDialog = false
-        snackbarHostState.showSnackbar(msg)
-        onConsumeAccountDeletionError()
-    }
-
     LaunchedEffect(state.pendingPdfShareFile) {
         val payload = state.pendingPdfShareFile ?: return@LaunchedEffect
         val shareUri = Uri.parse(payload.uriString)
@@ -407,23 +379,9 @@ fun MainScreen(
             topBar = {
                 MainTopBar(
                     palette = palette,
-                    syncStatus = syncStatus,
                     backupStatus = backupStatus,
-                    currentAccountLabel = currentAccountLabel,
                     isPinSet = isPinSet,
-                    isE2eeEnabled = isE2eeEnabled,
-                    isE2eeChecking = isE2eeChecking,
-                    isCloudSyncEnabled = state.isCloudSyncEnabled,
-                    isCloudSyncChanging = state.isCloudSyncChanging,
                     menuExpanded = menuExpanded,
-                    onShowSyncStatus = {
-                        syncStatus?.let { status ->
-                            coroutineScope.launch {
-                                snackbarHostState.currentSnackbarData?.dismiss()
-                                snackbarHostState.showSnackbar(status.message)
-                            }
-                        }
-                    },
                     onShowBackupStatus = {
                         backupStatus?.let { status ->
                             coroutineScope.launch {
@@ -438,17 +396,9 @@ fun MainScreen(
                         menuExpanded = false
                         onTogglePin()
                     },
-                    onOpenCloudDataNotice = {
+                    onOpenPrivacyNotice = {
                         menuExpanded = false
-                        showCloudDataNoticeDialog = true
-                    },
-                    onOpenCloudSyncSettings = {
-                        menuExpanded = false
-                        showCloudSyncDialog = true
-                    },
-                    onOpenE2eeSettings = {
-                        menuExpanded = false
-                        onOpenE2eeSettings()
+                        onOpenPrivacyNotice()
                     },
                     onOpenPdfExport = {
                         menuExpanded = false
@@ -466,14 +416,10 @@ fun MainScreen(
                         exportDiagnosticLog()
                     },
                     isExportingPdf = state.isExportingPdf,
-                    isDeletingAccount = isDeletingAccount,
-                    onOpenAccountDeletion = {
+                    isResettingAppData = state.isResettingAppData,
+                    onOpenAppDataReset = {
                         menuExpanded = false
-                        showAccountDeletionDialog = true
-                    },
-                    onSignOut = {
-                        menuExpanded = false
-                        onSignOut()
+                        showAppDataResetDialog = true
                     }
                 )
             }
@@ -483,7 +429,7 @@ fun MainScreen(
                 today = today,
                 palette = palette,
                 modifier = Modifier.padding(padding),
-                isAddActionEnabled = !state.isAdding && !isE2eeChecking,
+                isAddActionEnabled = !state.isAdding,
                 onPreviousDay = viewModel::goPreviousDay,
                 onNextDay = viewModel::goNextDay,
                 onGoToday = { viewModel.setDate(today) },
@@ -508,7 +454,6 @@ fun MainScreen(
         isNocturia = editorIsNocturia,
         volumeText = editorVolumeText,
         memoText = editorMemoText,
-        isE2eeChecking = isE2eeChecking,
         onUrgencyChange = { editorUrgency = it },
         onPickTime = {
             val fallbackTime = defaultRecordEditorTime(
@@ -629,37 +574,13 @@ fun MainScreen(
         }
     )
 
-    AccountDeletionDialog(
-        isVisible = showAccountDeletionDialog,
-        isDeleting = isDeletingAccount,
-        onDismiss = {
-            if (!isDeletingAccount) {
-                showAccountDeletionDialog = false
-            }
-        },
-        onConfirm = onDeleteAccount
-    )
-
-    if (showCloudDataNoticeDialog) {
-        SensitiveCloudNoticeDialog(
-            onConfirm = { showCloudDataNoticeDialog = false },
-            onDismiss = { showCloudDataNoticeDialog = false },
-            confirmLabel = "확인"
-        )
-    }
-
-    CloudSyncToggleDialog(
-        isVisible = showCloudSyncDialog,
-        isEnabled = state.isCloudSyncEnabled,
-        isChanging = state.isCloudSyncChanging,
-        onDismiss = {
-            if (!state.isCloudSyncChanging) {
-                showCloudSyncDialog = false
-            }
-        },
+    AppDataResetDialog(
+        isVisible = showAppDataResetDialog,
+        isResetting = state.isResettingAppData,
+        onDismiss = { showAppDataResetDialog = false },
         onConfirm = {
-            showCloudSyncDialog = false
-            onSetCloudSyncEnabled(!state.isCloudSyncEnabled)
+            showAppDataResetDialog = false
+            viewModel.resetAppData()
         }
     )
 

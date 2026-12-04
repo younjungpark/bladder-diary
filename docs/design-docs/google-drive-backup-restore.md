@@ -4,7 +4,25 @@
 
 이 문서는 BLA-2 Google Drive 검토의 1단계 설계 결정을 고정한다. 기능 이름은 논의 중 `구글 드라이브 동기화`로 시작했지만, 실제 제품 범위는 Google Drive 기반 암호화 백업/복원이다. Supabase는 여러 기기 동기화가 필요한 사용자를 위한 선택 기능으로 유지하고, Google Drive는 재설치와 기기 변경에 대비한 사용자 소유 백업 저장소로만 사용한다.
 
-## 배경
+## 1.1.0(VC-36) 변경 요약
+
+1.1.0에서 Supabase 연동이 모두 없어졌다. 이 문서의 BLA-2~BLA-13 내용 중 Supabase 동기화와의 관계, `userId`, `sync_queue`에 관한 설명은 당시 기록이며, 지금 기준은 이 절과 아래 "백업 형식 v2"를 따른다.
+
+- Google Drive 백업과 `.bdbackup` 파일이 기기 밖의 유일한 사본이다. 동기화와의 경계는 더 이상 없다.
+- 백업 payload에서 `userId`를 뺐다(`BackupPlainPayloadV2`). 내보내기는 v2만 만든다.
+- 복원은 v1과 v2를 모두 읽는다. v1은 기기에 남긴 예전 계정 식별자(백업 키 식별자)로 풀고, 그 값이 없거나 다르면 "이 기기에서는 복원할 수 없는 예전 백업"이라는 오류를 비밀번호 오류와 구분해 보여 준다.
+- 복원을 확정하면 기기에 저장된 백업 키(DEK, `passwordEnvelope`)와 백업 키 식별자를 복원한 백업의 값으로 바꾼다.
+- Drive 파일명은 그대로 `bladderdiary-backup-v1.json`이다. 이름의 `v1`은 파일 위치 이름일 뿐 형식 버전이 아니다.
+
+## 백업 형식 v2
+
+- 봉투 평문 헤더에 `backupVersion: 2`와 `backupKeyId`(백업 키 식별자)를 넣는다. 새 설치에서는 무작위 UUID, 1.0.x에서 이관한 기기는 예전 계정 식별자다. 기록 의미는 담지 않는다.
+- payload AAD: `com.chausoft.bladderdiary.backup|payload|<backupVersion>|<backupKeyId>|<payloadId>|<createdAtEpochMs>`
+- DEK 래핑 AAD는 v1 문자열을 그대로 쓴다: `com.chausoft.bladderdiary.backup|dek-wrap|1|<backupKeyId>`. 버전 숫자를 바꾸면 1.0.x에서 이관한 `passwordEnvelope`을 다시 쓸 수 없기 때문이다.
+- v1은 AAD에 계정 식별자를 넣었지만 헤더에는 적지 않았다. 그래서 v1 백업은 그 식별자를 아는 기기(업데이트한 그 기기)에서만 풀 수 있다. 1.0.x에서 업데이트하면 자동 백업을 켠 사용자는 v2 Drive 백업을 1회 다시 만들고, 모든 사용자에게 새 백업 파일을 만들라는 안내를 1회 보여 준다.
+- KDF는 PBKDF2-HMAC-SHA256 210,000회, 256비트다. 이 값은 `BackupCrypto`에 둔다.
+
+## 배경(BLA-2 당시)
 
 현재 앱은 로컬 우선 저장 구조이며, Supabase 클라우드 동기화는 기본적으로 꺼져 있다. 사용자가 동기화를 켠 경우에만 WorkManager 기반 업로드, 원격 다운로드, 병합 흐름이 동작한다. Supabase에 저장되는 기록은 날짜와 식별자, 삭제/동기화 메타데이터를 제외한 기록 본문을 `E2EE_RECORD_V1` 페이로드로 암호화한다.
 
@@ -119,7 +137,7 @@ bladderdiary-backup-v1.json
 
 Manifest에는 백업 식별과 복호화 준비에 필요한 최소 정보만 둔다. `payloadId`는 AAD 구성과 파일 식별을 위한 무작위 값이며, 사용자 기록 의미를 담지 않는다. record count, 날짜 범위, 배뇨량 통계처럼 사용 패턴을 드러낼 수 있는 값은 encrypted payload 안에 둔다. 복원 미리보기는 복호화 성공 후 보여준다.
 
-encrypted payload의 plain model은 아래 개념을 따른다. 백업 대상은 현재 앱 사용자 1명으로 제한한다. 같은 기기에 과거 계정의 잔여 데이터가 있더라도 다른 `userId`의 기록을 한 백업 파일에 섞지 않는다.
+encrypted payload의 plain model은 아래 개념을 따른다. 아래는 v1 형식이며, v2(`BackupPlainPayloadV2`)는 `userId`만 빠지고 나머지는 같다.
 
 ```text
 BackupPayloadV1
@@ -181,11 +199,9 @@ fallback이 필요한 대표 상황은 다음과 같다.
 - 네트워크 장기 실패
 - 회사/학교 계정 정책으로 Drive API 권한 차단
 
-## Supabase 동기화와의 경계
+## Supabase 동기화와의 경계(1.0.x 기록)
 
-Google Drive 백업은 Supabase 동기화 상태를 켜거나 끄지 않는다. Supabase 동기화가 꺼진 사용자는 계속 로컬 우선 + Drive 백업으로 사용할 수 있다. Supabase 동기화가 켜진 사용자는 기존처럼 sync queue와 WorkManager 기반 동기화를 유지하되, Drive 백업은 별도 스냅샷으로 동작한다.
-
-복원 후 Supabase 동기화가 켜져 있는 경우에도 즉시 원격 merge를 수행하지 않는다. BLA-4 엔진 구현에서는 복원된 백업 기록을 `SYNCED` 상태의 로컬 데이터로 반영하고 새 `sync_queue` 항목을 만들지 않는다. 백업 기록으로 대체되는 localId의 기존 queue 항목은 stale upload를 피하기 위해 제거한다. 더 최신인 로컬 pending 기록은 병합 복원에서 유지하며, 원격 업로드나 병합은 기존 `fetchAndSyncAll()` 또는 명시적인 requeue 흐름으로 분리한다.
+1.0.x에서는 Drive 백업이 Supabase 동기화와 별개로 동작했고, 복원한 기록을 `SYNCED` 상태로 반영해 `sync_queue`를 만들지 않았다. 1.1.0에서 동기화가 없어져 이 경계도 없어졌다.
 
 ## 2단계 구현 지침
 
@@ -222,7 +238,7 @@ Google Drive 백업은 Supabase 동기화 상태를 켜거나 끄지 않는다. 
 
 - `README.md`와 `PRIVACY_POLICY.md`에 Google Drive 백업/복원이 Supabase 동기화와 별도인 선택 기능임을 반영했다.
 - 개인정보 처리방침은 Google Drive `appDataFolder`, `drive.appdata` 권한, 백업 전용 비밀번호, 자동 백업용 Android Keystore 보관, `.bdbackup` 수동 fallback, 회원탈퇴 후 외부 백업 파일 잔존 가능성을 명시한다.
-- `docs/product-specs/oauth-configuration.md`와 `docs/product-specs/configuration-reference.md`에는 디버그/릴리즈 Android OAuth 클라이언트, Testing 상태의 테스트 사용자, 릴리즈 APK와 Play App Signing SHA-1 차이를 정리했다.
+- `docs/product-specs/configuration-reference.md`에는(당시에는 `oauth-configuration.md`도 함께 있었으나 1.1.0에서 지움) 디버그/릴리즈 Android OAuth 클라이언트, Testing 상태의 테스트 사용자, 릴리즈 APK와 Play App Signing SHA-1 차이를 정리했다.
 - `docs/testing/google-drive-backup-restore-qa.md`에 2026-05-17 실기기 릴리즈 APK 기준 수동 QA 기록과 릴리즈 전 확인 명령을 남겼다.
 
 ## 검증 기준
@@ -232,7 +248,8 @@ Google Drive 백업은 Supabase 동기화 상태를 켜거나 끄지 않는다. 
 - 백업 파일에는 memo, volume, urgency, incontinence, nocturia, exact time 같은 민감 기록이 평문으로 남지 않아야 한다.
 - 백업 비밀번호가 틀리면 복원은 실패하고 로컬 DB는 변경되지 않아야 한다.
 - 빈 DB 복원, 기존 데이터와 병합, 백업으로 교체, tombstone 반영을 검증해야 한다.
-- Supabase 동기화 ON/OFF 상태가 Google Drive 백업 성공 여부에 직접 영향을 주지 않아야 한다.
+- v1 백업은 업데이트한 기기에서 복원되고, 새 설치 기기에서는 비밀번호 오류와 구분되는 안내가 나와야 한다.
+- 이관한 백업 키로 만든 v2 백업을 새 설치 기기에서 백업 비밀번호로 복원할 수 있어야 한다.
 
 ## 후속 문서 갱신
 

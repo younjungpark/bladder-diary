@@ -76,7 +76,6 @@ internal fun EventEditorDialog(
     isNocturia: Boolean,
     volumeText: String,
     memoText: String,
-    isE2eeChecking: Boolean,
     onUrgencyChange: (Int) -> Unit,
     onPickTime: () -> Unit,
     onIncontinenceChange: (Boolean) -> Unit,
@@ -135,7 +134,7 @@ internal fun EventEditorDialog(
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .clip(RoundedCornerShape(14.dp))
-                            .clickable(enabled = !isE2eeChecking, onClick = onDelete)
+                            .clickable(onClick = onDelete)
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
@@ -174,7 +173,7 @@ internal fun EventEditorDialog(
                         shape = RoundedCornerShape(20.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable(enabled = !isE2eeChecking, onClick = onPickTime)
+                            .clickable(onClick = onPickTime)
                     ) {
                         Row(
                             modifier = Modifier
@@ -432,7 +431,7 @@ internal fun EventEditorDialog(
                         .height(52.dp)
                         .clip(RoundedCornerShape(18.dp))
                         .background(
-                            brush = if (isValidVolume && !isE2eeChecking) {
+                            brush = if (isValidVolume) {
                                 Brush.horizontalGradient(
                                     listOf(palette.primaryButtonStart, palette.primaryButtonEnd)
                                 )
@@ -443,7 +442,7 @@ internal fun EventEditorDialog(
                             }
                         )
                         .clickable(
-                            enabled = isValidVolume && !isE2eeChecking,
+                            enabled = isValidVolume,
                             onClick = onConfirm
                         ),
                     contentAlignment = Alignment.Center
@@ -451,7 +450,7 @@ internal fun EventEditorDialog(
                     Text(
                         text = confirmLabel,
                         style = MaterialTheme.typography.titleSmall,
-                        color = if (isValidVolume && !isE2eeChecking) {
+                        color = if (isValidVolume) {
                             palette.primaryButtonText
                         } else {
                             palette.subtleText
@@ -767,9 +766,9 @@ internal fun DeleteDialog(
 }
 
 @Composable
-internal fun AccountDeletionDialog(
+internal fun AppDataResetDialog(
     isVisible: Boolean,
-    isDeleting: Boolean,
+    isResetting: Boolean,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit
 ) {
@@ -777,19 +776,17 @@ internal fun AccountDeletionDialog(
 
     AlertDialog(
         onDismissRequest = {
-            if (!isDeleting) {
+            if (!isResetting) {
                 onDismiss()
             }
         },
-        title = { Text("회원탈퇴") },
+        title = { Text("앱 데이터 초기화") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("로그인 계정 삭제는 운영자 확인을 거쳐 수동으로 처리되므로 완료까지 시간이 다소 소요될 수 있습니다.")
+                Text("이 기기의 배뇨 기록, PIN, 백업 설정과 백업 키를 모두 지우고 Google Drive 연결을 해제합니다.")
+                Text("Google Drive에 있는 백업과 직접 저장한 백업 파일은 지우지 않습니다. 백업 비밀번호가 있으면 나중에 복원할 수 있습니다.")
                 Text(
-                    "다만, 클라우드에 저장된 앱 기록과 기록 암호화 키, 그리고 이 기기의 로컬 데이터(DB, PIN 설정, 로그인 정보)는 즉시 초기화됩니다."
-                )
-                Text(
-                    text = "이 작업은 되돌릴 수 없습니다. 계속 진행하시려면 'OK'를 눌러주세요.",
+                    text = "이 작업은 되돌릴 수 없습니다.",
                     color = MaterialTheme.colorScheme.error
                 )
             }
@@ -797,71 +794,15 @@ internal fun AccountDeletionDialog(
         confirmButton = {
             TextButton(
                 onClick = onConfirm,
-                enabled = !isDeleting
+                enabled = !isResetting
             ) {
-                Text(if (isDeleting) "처리 중" else "OK")
+                Text(if (isResetting) "처리 중" else "초기화")
             }
         },
         dismissButton = {
             TextButton(
                 onClick = onDismiss,
-                enabled = !isDeleting
-            ) {
-                Text("취소")
-            }
-        }
-    )
-}
-
-@Composable
-internal fun CloudSyncToggleDialog(
-    isVisible: Boolean,
-    isEnabled: Boolean,
-    isChanging: Boolean,
-    onDismiss: () -> Unit,
-    onConfirm: () -> Unit
-) {
-    if (!isVisible) return
-
-    AlertDialog(
-        onDismissRequest = {
-            if (!isChanging) {
-                onDismiss()
-            }
-        },
-        title = {
-            Text(if (isEnabled) "클라우드 동기화 끄기" else "클라우드 동기화 켜기")
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (isEnabled) {
-                    Text("앞으로 기록 변경사항을 Supabase 클라우드에 업로드하거나 내려받지 않습니다.")
-                    Text("이 기기의 기록은 유지되지만, 이미 클라우드에 저장된 데이터는 자동으로 삭제되지 않습니다.")
-                } else {
-                    Text("기록 암호화 설정 후 이 기기의 배뇨 기록과 이후 변경사항이 Supabase 클라우드에 저장·동기화됩니다.")
-                    Text("다른 기기에 저장된 기존 클라우드 기록이 이 기기로 병합될 수 있습니다.")
-                    Text("Supabase에는 날짜, 계정/기록 식별자, 삭제/동기화 메타데이터가 남을 수 있습니다.")
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = onConfirm,
-                enabled = !isChanging
-            ) {
-                Text(
-                    when {
-                        isChanging -> "처리 중"
-                        isEnabled -> "끄기"
-                        else -> "켜기"
-                    }
-                )
-            }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-                enabled = !isChanging
+                enabled = !isResetting
             ) {
                 Text("취소")
             }
@@ -897,7 +838,7 @@ internal fun BackupRestoreDialog(
         title = { Text("백업 및 복원") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("클라우드 동기화는 여러 기기 기록 병합용이고, Google Drive 백업은 재설치나 기기 변경 때 쓰는 암호화 스냅샷입니다.")
+                Text("기록은 이 기기에만 저장됩니다. Google Drive 백업과 백업 파일은 재설치나 기기 변경 때 쓰는 암호화 사본입니다.")
                 HorizontalDivider()
                 BackupStatusLine(
                     label = "Google Drive",
@@ -1029,7 +970,7 @@ internal fun BackupPasswordDialog(
         BackupPasswordPurpose.DriveBackup,
         BackupPasswordPurpose.EnableAutoBackup,
         BackupPasswordPurpose.ManualExport -> {
-            "Supabase 기록 암호화 비밀문구와 별개인 백업 전용 비밀번호입니다. 복원할 때 필요하니 잊지 않게 보관해 주세요."
+            "앱 PIN과 별개인 백업 전용 비밀번호입니다. 복원할 때 필요하니 잊지 않게 보관해 주세요."
         }
 
         BackupPasswordPurpose.DriveRestore,
@@ -1165,41 +1106,6 @@ internal fun BackupRestorePreviewDialog(
             }
         },
         confirmButton = {}
-    )
-}
-
-@Composable
-internal fun CloudSyncRequiredChoiceDialog(
-    isChanging: Boolean,
-    onUseLocalOnly: () -> Unit,
-    onEnableCloudSync: () -> Unit
-) {
-    AlertDialog(
-        onDismissRequest = {},
-        title = { Text("클라우드 동기화 선택") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("배뇨 기록은 기본적으로 이 기기에 저장됩니다.")
-                Text("클라우드 동기화를 켜면 기록 암호화 설정 후 Supabase에 저장되고 다른 기기와 병합됩니다.")
-                Text("로컬만 사용하면 기록은 이 기기에만 남으며, 설정에서 나중에 동기화를 켤 수 있습니다.")
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = onUseLocalOnly,
-                enabled = !isChanging
-            ) {
-                Text(if (isChanging) "처리 중" else "로컬만 사용")
-            }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = onEnableCloudSync,
-                enabled = !isChanging
-            ) {
-                Text("동기화 켜기")
-            }
-        }
     )
 }
 

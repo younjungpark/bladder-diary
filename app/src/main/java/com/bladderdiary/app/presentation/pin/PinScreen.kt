@@ -51,7 +51,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bladderdiary.app.ui.theme.appExtraColors
 
 @Composable
-fun PinScreen(viewModel: PinViewModel, onCancel: (() -> Unit)? = null) {
+fun PinScreen(
+    viewModel: PinViewModel,
+    onCancel: (() -> Unit)? = null,
+    onForgotPin: () -> Unit = {}
+) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val pinFocusRequester = remember { FocusRequester() }
     val confirmFocusRequester = remember { FocusRequester() }
@@ -220,7 +224,7 @@ fun PinScreen(viewModel: PinViewModel, onCancel: (() -> Unit)? = null) {
                         }
                     } else {
                         TextButton(
-                            onClick = viewModel::forgotPin,
+                            onClick = onForgotPin,
                             enabled = !state.isSubmitting,
                             modifier = Modifier.fillMaxWidth()
                         ) {

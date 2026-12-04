@@ -13,7 +13,6 @@ interface LockRepository {
     fun observeLockState(): Flow<LockState>
     suspend fun setPin(pin: String): Result<Unit>
     suspend fun verifyPin(pin: String): Result<Boolean>
-    suspend fun resetForForgotPin(): Result<Unit>
     suspend fun removePin(): Result<Unit>
     fun clearRuntimeUnlock()
 }
