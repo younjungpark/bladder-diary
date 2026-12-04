@@ -16,3 +16,16 @@ class BackupPermissionException(message: String = "Google Drive 백업 권한이
 
 class BackupNetworkException(message: String, cause: Throwable? = null) :
     BackupException(message, cause)
+
+class BackupLegacyBackupException(cause: Throwable? = null) :
+    BackupException(
+        "백업 비밀번호가 올바르지 않거나, 다른 기기에서 만든 예전(1.0.x) 백업이라 " +
+            "이 기기에서 복원할 수 없습니다.",
+        cause
+    )
+
+class BackupLegacyBackupUnavailableException :
+    BackupException(
+        "예전(1.0.x) 버전에서 만든 백업은 그 백업을 만든 기기에서만 복원할 수 있습니다. " +
+            "예전 기기에서 앱을 업데이트한 뒤 새 백업을 만들어 주세요."
+    )

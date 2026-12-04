@@ -3,7 +3,6 @@ package com.bladderdiary.app.core
 import android.content.Context
 import android.util.Log
 import com.bladderdiary.app.data.backup.AndroidBackupDekStore
-import com.bladderdiary.app.data.backup.BackupDekStore
 import com.bladderdiary.app.data.backup.BackupEngine
 import com.bladderdiary.app.data.backup.BackupPreferenceStore
 import com.bladderdiary.app.data.backup.BackupRepositoryImpl
@@ -13,22 +12,17 @@ import com.bladderdiary.app.data.drive.AndroidDriveAuthorizationClient
 import com.bladderdiary.app.data.drive.DriveAuthorizationClient
 import com.bladderdiary.app.data.drive.KtorDriveBackupFileClient
 import com.bladderdiary.app.data.local.AppDatabase
-import com.bladderdiary.app.data.local.CloudDataNoticeStore
-import com.bladderdiary.app.data.local.CloudSyncPreferenceStore
+import com.bladderdiary.app.data.local.AppNoticeStore
+import com.bladderdiary.app.data.local.PinStore
 import com.bladderdiary.app.data.local.RecordEditorPreferenceStore
-import com.bladderdiary.app.data.remote.AndroidNetworkStatusProvider
-import com.bladderdiary.app.data.remote.PinStore
-import com.bladderdiary.app.data.remote.SessionStore
-import com.bladderdiary.app.data.remote.SupabaseApi
-import com.bladderdiary.app.data.remote.SupabaseAuthClient
-import com.bladderdiary.app.data.repository.AuthRepositoryImpl
-import com.bladderdiary.app.data.repository.E2eeRepositoryImpl
+import com.bladderdiary.app.data.migration.LegacyDataMigrator
+import com.bladderdiary.app.data.migration.LegacySessionReader
+import com.bladderdiary.app.data.migration.LegacyStorageCleaner
+import com.bladderdiary.app.data.repository.AppDataResetRepositoryImpl
 import com.bladderdiary.app.data.repository.LockRepositoryImpl
 import com.bladderdiary.app.data.repository.VoidingRepositoryImpl
-import com.bladderdiary.app.data.security.E2eeLocalKeyStore
-import com.bladderdiary.app.domain.model.AuthRepository
+import com.bladderdiary.app.domain.model.AppDataResetRepository
 import com.bladderdiary.app.domain.model.BackupRepository
-import com.bladderdiary.app.domain.model.E2eeRepository
 import com.bladderdiary.app.domain.model.LockRepository
 import com.bladderdiary.app.domain.model.VoidingRepository
 import com.bladderdiary.app.domain.usecase.AddVoidingEventUseCase
@@ -36,43 +30,48 @@ import com.bladderdiary.app.domain.usecase.DeleteVoidingEventUseCase
 import com.bladderdiary.app.domain.usecase.GetDailyCountUseCase
 import com.bladderdiary.app.domain.usecase.GetDailyEventsUseCase
 import com.bladderdiary.app.domain.usecase.GetMonthlyCountsUseCase
-import com.bladderdiary.app.domain.usecase.SyncEventsUseCase
 import com.bladderdiary.app.domain.usecase.UpdateVoidingEventUseCase
 import com.bladderdiary.app.export.AndroidVoidingPdfExporter
 import com.bladderdiary.app.export.VoidingPdfExporter
 import com.bladderdiary.app.worker.BackupScheduler
-import com.bladderdiary.app.worker.SyncScheduler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 object AppGraph {
     private lateinit var appContext: Context
     private lateinit var db: AppDatabase
-    private lateinit var sessionStore: SessionStore
     private lateinit var pinStore: PinStore
-    private lateinit var supabaseApi: SupabaseApi
-    private lateinit var supabaseAuthClient: SupabaseAuthClient
-    private lateinit var syncScheduler: SyncScheduler
     private lateinit var backupScheduler: BackupScheduler
-    private lateinit var e2eeLocalKeyStore: E2eeLocalKeyStore
-    private lateinit var cloudSyncPreferenceStore: CloudSyncPreferenceStore
     private lateinit var recordEditorPreferenceStore: RecordEditorPreferenceStore
-    private lateinit var backupDekStore: BackupDekStore
+    private lateinit var backupDekStore: AndroidBackupDekStore
     private lateinit var backupPreferenceStore: BackupPreferenceStore
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val _startupState = MutableStateFlow<AppStartupState>(AppStartupState.Preparing)
+
+    /** 데이터 준비 상태다. [AppStartupState.Ready]가 되기 전에는 화면과 작업이 데이터를 읽지 않는다. */
+    val startupState: StateFlow<AppStartupState> = _startupState.asStateFlow()
 
     lateinit var diagnosticLogStore: DiagnosticLogStore
-        private set
-    lateinit var authRepository: AuthRepository
         private set
     lateinit var voidingRepository: VoidingRepository
         private set
     lateinit var lockRepository: LockRepository
-        private set
-    lateinit var e2eeRepository: E2eeRepository
         private set
     lateinit var voidingPdfExporter: VoidingPdfExporter
         private set
     lateinit var backupEngine: BackupEngine
         private set
     lateinit var backupRepository: BackupRepository
+        private set
+    lateinit var appDataResetRepository: AppDataResetRepository
+        private set
+    lateinit var appNoticeStore: AppNoticeStore
         private set
     private var driveAuthorizationClientInstance: DriveAuthorizationClient? = null
     val driveAuthorizationClient: DriveAuthorizationClient
@@ -84,8 +83,6 @@ object AppGraph {
                 logDrive("Google Drive authorization client created lazily")
                 driveAuthorizationClientInstance = it
             }
-    lateinit var cloudDataNoticeStore: CloudDataNoticeStore
-        private set
 
     lateinit var addVoidingEventUseCase: AddVoidingEventUseCase
         private set
@@ -96,8 +93,6 @@ object AppGraph {
     lateinit var getMonthlyCountsUseCase: GetMonthlyCountsUseCase
         private set
     lateinit var deleteVoidingEventUseCase: DeleteVoidingEventUseCase
-        private set
-    lateinit var syncEventsUseCase: SyncEventsUseCase
         private set
     lateinit var updateVoidingEventUseCase: UpdateVoidingEventUseCase
         private set
@@ -110,58 +105,24 @@ object AppGraph {
         this.diagnosticLogStore = diagnosticLogStore
         driveAuthorizationClientInstance = null
         logStartup("AppGraph init start")
-        db = AppDatabase.create(context)
-        sessionStore = SessionStore(context)
-        pinStore = PinStore(context)
-        val networkStatusProvider = AndroidNetworkStatusProvider(context)
-        supabaseApi = SupabaseApi(
-            diagnosticLog = { message ->
-                appendDiagnosticLog(
-                    SUPABASE_TRANSPORT_TAG,
-                    "$message network=${networkStatusProvider.describe()}"
-                )
-            }
+        val legacySessionReader = LegacySessionReader(appContext)
+        db = AppDatabase.create(
+            context = appContext,
+            legacySessionUserIdProvider = legacySessionReader::readUserIdBlocking
         )
-        supabaseAuthClient = SupabaseAuthClient()
-        syncScheduler = SyncScheduler(context)
-        backupScheduler = BackupScheduler(context)
-        e2eeLocalKeyStore = E2eeLocalKeyStore(context.applicationContext)
-        voidingPdfExporter = AndroidVoidingPdfExporter(context.applicationContext)
-        cloudDataNoticeStore = CloudDataNoticeStore(context.applicationContext)
-        cloudSyncPreferenceStore = CloudSyncPreferenceStore(context.applicationContext)
-        recordEditorPreferenceStore = RecordEditorPreferenceStore(context.applicationContext)
-        backupDekStore = AndroidBackupDekStore(context.applicationContext)
-        backupPreferenceStore = BackupPreferenceStore(context.applicationContext)
+        pinStore = PinStore(appContext)
+        backupScheduler = BackupScheduler(appContext)
+        voidingPdfExporter = AndroidVoidingPdfExporter(appContext)
+        appNoticeStore = AppNoticeStore(appContext)
+        recordEditorPreferenceStore = RecordEditorPreferenceStore(appContext)
+        backupDekStore = AndroidBackupDekStore(appContext)
+        backupPreferenceStore = BackupPreferenceStore(appContext)
         backupEngine = BackupEngine(
             localDataSource = RoomBackupLocalDataSource(db),
             backupDekStore = backupDekStore,
             driveBackupFileClient = KtorDriveBackupFileClient()
         )
-
-        authRepository = AuthRepositoryImpl(
-            appContext = context.applicationContext,
-            api = supabaseApi,
-            authClient = supabaseAuthClient,
-            sessionStore = sessionStore,
-            db = db,
-            pinStore = pinStore,
-            localKeyStore = e2eeLocalKeyStore,
-            syncScheduler = syncScheduler,
-            cloudSyncPreferenceStore = cloudSyncPreferenceStore,
-            recordEditorPreferenceStore = recordEditorPreferenceStore,
-            backupScheduler = backupScheduler,
-            backupDekStore = backupDekStore,
-            backupPreferenceStore = backupPreferenceStore,
-            diagnosticLog = { message -> appendDiagnosticLog(AUTH_SESSION_TAG, message) }
-        )
-        e2eeRepository = E2eeRepositoryImpl(
-            authRepository = authRepository,
-            api = supabaseApi,
-            localKeyStore = e2eeLocalKeyStore,
-            diagnosticLog = { message -> appendDiagnosticLog(E2EE_STATE_TAG, message) }
-        )
         backupRepository = BackupRepositoryImpl(
-            authRepository = authRepository,
             backupEngine = backupEngine,
             preferenceStore = backupPreferenceStore,
             scheduler = backupScheduler,
@@ -171,17 +132,20 @@ object AppGraph {
         )
         voidingRepository = VoidingRepositoryImpl(
             db = db,
-            authRepository = authRepository,
-            api = supabaseApi,
-            syncScheduler = syncScheduler,
             backupScheduler = backupScheduler,
-            e2eeRepository = e2eeRepository,
-            cloudSyncPreferenceStore = cloudSyncPreferenceStore,
             recordEditorPreferenceStore = recordEditorPreferenceStore
         )
-        lockRepository = LockRepositoryImpl(
-            authRepository = authRepository,
-            pinStore = pinStore
+        lockRepository = LockRepositoryImpl(pinStore = pinStore)
+        appDataResetRepository = AppDataResetRepositoryImpl(
+            db = db,
+            pinStore = pinStore,
+            lockRepository = lockRepository,
+            backupDekStore = backupDekStore,
+            backupPreferenceStore = backupPreferenceStore,
+            recordEditorPreferenceStore = recordEditorPreferenceStore,
+            appNoticeStore = appNoticeStore,
+            backupScheduler = backupScheduler,
+            driveAuthorizationClientProvider = { driveAuthorizationClient }
         )
 
         addVoidingEventUseCase = AddVoidingEventUseCase(voidingRepository)
@@ -189,13 +153,54 @@ object AppGraph {
         getDailyCountUseCase = GetDailyCountUseCase(voidingRepository)
         getMonthlyCountsUseCase = GetMonthlyCountsUseCase(voidingRepository)
         deleteVoidingEventUseCase = DeleteVoidingEventUseCase(voidingRepository)
-        syncEventsUseCase = SyncEventsUseCase(voidingRepository)
         updateVoidingEventUseCase = UpdateVoidingEventUseCase(voidingRepository)
-        logStartup("AppGraph init complete; Drive authorization client remains lazy")
+        prepareData()
+        logStartup("AppGraph init complete; data preparation runs in background")
     }
 
-    fun requestSync() {
-        syncScheduler.request()
+    /** 데이터 준비가 끝날 때까지 기다린다. 준비에 실패하면 예외를 던진다. */
+    suspend fun awaitReady() {
+        when (val state = startupState.first { it !is AppStartupState.Preparing }) {
+            AppStartupState.Ready -> Unit
+            is AppStartupState.Failed -> throw IllegalStateException(state.message)
+            AppStartupState.Preparing -> Unit
+        }
+    }
+
+    private fun prepareData() {
+        val migrator = LegacyDataMigrator(
+            readLegacyUserId = { db.legacyMigrationDao().getLegacyUserId() },
+            clearLegacyUserId = { db.legacyMigrationDao().clear() },
+            settings = listOf(
+                pinStore,
+                backupPreferenceStore,
+                backupDekStore,
+                recordEditorPreferenceStore
+            ),
+            cleanLegacyStorage = { LegacyStorageCleaner(appContext).clean() },
+            onLegacyUserMigrated = {
+                if (backupPreferenceStore.read().isAutoBackupEnabled) {
+                    backupScheduler.request()
+                }
+                appNoticeStore.markBackupRefreshNoticePending()
+            }
+        )
+        appScope.launch {
+            runCatching {
+                // DB를 먼저 열어야 8 -> 9 마이그레이션이 예전 계정 식별자를 남긴다.
+                db.openHelper.writableDatabase
+                migrator.run()
+            }.onSuccess { isMigrated ->
+                logStartup("Data ready; legacyMigrated=$isMigrated")
+                _startupState.value = AppStartupState.Ready
+            }.onFailure { error ->
+                Log.e(STARTUP_TAG, "Data preparation failed", error)
+                appendDiagnosticLog(STARTUP_TAG, "Data preparation failed", error)
+                _startupState.value = AppStartupState.Failed(
+                    "기록을 준비하지 못했습니다. 앱을 다시 실행해 주세요."
+                )
+            }
+        }
     }
 
     fun appendDiagnosticLog(tag: String, message: String, error: Throwable? = null) {
@@ -235,9 +240,6 @@ object AppGraph {
     }
 
     private const val STARTUP_TAG = "BladderDiaryStartup"
-    private const val SUPABASE_TRANSPORT_TAG = "SupabaseTransport"
-    private const val AUTH_SESSION_TAG = "AuthSession"
-    private const val E2EE_STATE_TAG = "E2eeRemoteState"
     private const val DRIVE_TAG = "DriveAuthorization"
     private const val BACKUP_REPOSITORY_TAG = "BackupRepository"
 }

@@ -10,7 +10,7 @@
 - 테스트 코드 수정
 - 리팩터링
 - 명명 규칙, import, KDoc, 포맷 정리
-- Compose UI, Room 모델, ViewModel, WorkManager, Supabase 연동 변경
+- Compose UI, Room 모델, ViewModel, WorkManager, Google Drive 연동 변경
 
 ## 핵심 규칙
 
@@ -18,21 +18,21 @@
 
 | 대상 | 규칙 | 예시 |
 | --- | --- | --- |
-| 패키지 | lowercase | `presentation.main`, `data.remote.dto` |
+| 패키지 | lowercase | `presentation.main`, `data.backup` |
 | 클래스/object/interface/enum/sealed class | UpperCamelCase | `MainViewModel`, `VoidingEventEntity` |
 | Composable 함수 | UpperCamelCase | `MainScreen`, `PdfExportDialog` |
-| 일반 함수 | lowerCamelCase | `requestSync`, `consumeMessage` |
-| 프로퍼티/파라미터/로컬 변수 | lowerCamelCase | `selectedDate`, `pendingSyncCount` |
-| Boolean 프로퍼티 | `is`/`has`/`can`/`should` 접두사 | `isSyncing`, `hasIncontinence` |
+| 일반 함수 | lowerCamelCase | `resetAppData`, `consumeMessage` |
+| 프로퍼티/파라미터/로컬 변수 | lowerCamelCase | `selectedDate`, `lastBackupSuccessEpochMs` |
+| Boolean 프로퍼티 | `is`/`has`/`can`/`should` 접두사 | `isResettingAppData`, `hasIncontinence` |
 | 상수 | `UPPER_SNAKE_CASE` | `DEFAULT_TIMEOUT_MS` |
-| Room/DTO/유스케이스 접미사 | 역할을 드러내는 접미사 유지 | `VoidingEventEntity`, `UserE2eeKeyRemoteDto`, `AddVoidingEventUseCase` |
+| Room/DTO/유스케이스 접미사 | 역할을 드러내는 접미사 유지 | `VoidingEventEntity`, `LegacyMigrationEntity`, `AddVoidingEventUseCase` |
 | 테스트 메서드 | 백틱으로 감싼 설명형 이름 권장 | ``fun `PIN 설정 후 검증 성공 시 잠금 해제 상태가 된다`()`` |
 
 추가 규칙은 아래와 같다.
 
 - 접두사 기반 헝가리언 노테이션은 사용하지 않는다.
 - 메서드와 변수 이름은 축약보다 의미 전달을 우선한다.
-- `PDF`, `PIN`, `E2EE`, `API`, `DTO`처럼 프로젝트에서 이미 굳은 약어는 기존 표기를 유지한다.
+- `PDF`, `PIN`, `DEK`, `API`, `DTO`처럼 프로젝트에서 이미 굳은 약어는 기존 표기를 유지한다.
 - Room entity, 원격 DTO, 도메인 모델은 이름만 비슷하게 두지 말고 역할이 드러나도록 구분한다.
 
 ### 2. import 규칙
@@ -57,7 +57,7 @@
 
 - KDoc과 코드 주석은 한국어로 작성한다.
 - 문체는 `~한다`를 사용한다.
-- 공개 API, 복잡한 도메인 규칙, 암호화/동기화처럼 맥락이 필요한 로직에만 설명을 추가한다.
+- 공개 API, 복잡한 도메인 규칙, 암호화/데이터 이관처럼 맥락이 필요한 로직에만 설명을 추가한다.
 - 코드만 읽어도 명확한 내용은 주석으로 반복하지 않는다.
 - KDoc 태그를 쓸 때는 `@param`, `@return`, `@throws` 순서를 유지한다.
 

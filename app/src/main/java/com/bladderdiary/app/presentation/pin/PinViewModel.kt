@@ -3,7 +3,6 @@ package com.bladderdiary.app.presentation.pin
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import com.bladderdiary.app.domain.model.AuthRepository
 import com.bladderdiary.app.domain.model.LockRepository
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,6 +23,8 @@ data class PinUiState(
     val mode: PinMode = PinMode.SETUP,
     val pin: String = "",
     val confirmPin: String = "",
+    /** 저장된 PIN 상태를 한 번이라도 읽었는지다. 읽기 전에는 화면이 잠금 여부를 판단하지 않는다. */
+    val isLockStateLoaded: Boolean = false,
     val isPinSet: Boolean = false,
     val isUnlocked: Boolean = false,
     val failedAttempts: Int = 0,
@@ -54,7 +55,6 @@ data class PinUiState(
 }
 
 class PinViewModel(
-    private val authRepository: AuthRepository,
     private val lockRepository: LockRepository,
     private val startTicker: Boolean = true
 ) : ViewModel() {
@@ -73,6 +73,7 @@ class PinViewModel(
                         mode = newMode,
                         pin = if (shouldClearPins) "" else current.pin,
                         confirmPin = if (shouldClearPins) "" else current.confirmPin,
+                        isLockStateLoaded = true,
                         isPinSet = lockState.isPinSet,
                         isUnlocked = lockState.isUnlocked,
                         failedAttempts = lockState.failedAttempts,
@@ -212,27 +213,6 @@ class PinViewModel(
         }
     }
 
-    fun forgotPin() {
-        viewModelScope.launch {
-            _uiState.update {
-                it.copy(isSubmitting = true, errorMessage = null, infoMessage = null)
-            }
-            val resetResult = lockRepository.resetForForgotPin()
-            if (resetResult.isSuccess) {
-                lockRepository.clearRuntimeUnlock()
-                authRepository.signOut()
-            } else {
-                _uiState.update {
-                    it.copy(
-                        errorMessage = resetResult.exceptionOrNull()?.message
-                            ?: "PIN 초기화에 실패했습니다."
-                    )
-                }
-            }
-            _uiState.update { it.copy(isSubmitting = false) }
-        }
-    }
-
     fun clearRuntimeUnlock() {
         lockRepository.clearRuntimeUnlock()
     }
@@ -249,13 +229,11 @@ class PinViewModel(
     }
 
     companion object {
-        fun factory(
-            authRepository: AuthRepository,
-            lockRepository: LockRepository
-        ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
-            @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                PinViewModel(authRepository, lockRepository) as T
-        }
+        fun factory(lockRepository: LockRepository): ViewModelProvider.Factory =
+            object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                    PinViewModel(lockRepository) as T
+            }
     }
 }

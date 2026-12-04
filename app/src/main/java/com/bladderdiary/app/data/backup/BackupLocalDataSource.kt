@@ -1,11 +1,10 @@
 package com.bladderdiary.app.data.backup
 
 interface BackupLocalDataSource {
-    suspend fun exportPayload(userId: String): BackupPlainPayloadV1
+    suspend fun exportPayload(): BackupPlainPayloadV2
 
     suspend fun restorePayload(
-        userId: String,
-        payload: BackupPlainPayloadV1,
+        payload: BackupPlainPayloadV2,
         mode: BackupRestoreMode
     ): BackupRestoreReport
 }

@@ -4,21 +4,19 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
-import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-private const val APP_DATABASE_VERSION = 8
+private const val APP_DATABASE_VERSION = 9
 
 @Database(
-    entities = [VoidingEventEntity::class, SyncQueueEntity::class],
+    entities = [VoidingEventEntity::class, LegacyMigrationEntity::class],
     version = APP_DATABASE_VERSION,
     exportSchema = false
 )
-@TypeConverters(RoomConverters::class)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun voidingEventDao(): VoidingEventDao
-    abstract fun syncQueueDao(): SyncQueueDao
+    abstract fun legacyMigrationDao(): LegacyMigrationDao
 
     companion object {
         const val DATABASE_VERSION = APP_DATABASE_VERSION
@@ -85,20 +83,26 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
-        fun create(context: Context): AppDatabase = Room.databaseBuilder(
-            context.applicationContext,
-            AppDatabase::class.java,
-            DATABASE_NAME
-        )
-            .addMigrations(
-                MIGRATION_1_2,
-                MIGRATION_2_3,
-                MIGRATION_3_4,
-                MIGRATION_4_5,
-                MIGRATION_5_6,
-                MIGRATION_6_7,
-                MIGRATION_7_8
+        /**
+         * @param legacySessionUserIdProvider 1.0.x 세션 저장소에 남은 마지막 계정 식별자를 읽는다.
+         * 8에서 9로 마이그레이션할 때만 호출한다.
+         */
+        fun create(context: Context, legacySessionUserIdProvider: () -> String?): AppDatabase =
+            Room.databaseBuilder(
+                context.applicationContext,
+                AppDatabase::class.java,
+                DATABASE_NAME
             )
-            .build()
+                .addMigrations(
+                    MIGRATION_1_2,
+                    MIGRATION_2_3,
+                    MIGRATION_3_4,
+                    MIGRATION_4_5,
+                    MIGRATION_5_6,
+                    MIGRATION_6_7,
+                    MIGRATION_7_8,
+                    LegacyAccountMigration(legacySessionUserIdProvider)
+                )
+                .build()
     }
 }

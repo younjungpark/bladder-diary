@@ -5,11 +5,11 @@
 
 ## 안정성 관점의 핵심 영역
 
-- 로컬 우선 저장과 재시도 가능한 동기화 큐
-- 사용자가 동기화를 켠 경우에만 동작하는 WorkManager 기반 백그라운드 동기화
-- Supabase 동기화 queue와 분리된 Google Drive 암호화 백업/복원 엔진
+- 기기 안의 Room DB에만 저장하는 로컬 전용 기록
+- 1.0.x에서 업데이트할 때 한 번 실행하는 데이터 이관과 앱 시작 준비 게이트
+- WorkManager 기반 Google Drive 자동 백업과 암호화 백업/복원 엔진
 - 날짜 경계와 기기 로컬 타임존 처리
-- 원격 다운로드 후 로컬 병합 흐름
+- 백업 병합 복원 흐름
 - PDF 내보내기와 공유 파일 생성
 - 기본 단위 테스트와 수동 smoke 검증
 
@@ -19,13 +19,14 @@
 2. `SMOKE_TEST.md`
 3. `TEST_COVERAGE.md`
 4. `testing/test-catalog-guide.md`
-5. `product-specs/sync-behavior.md`
-6. `design-docs/offline-sync-flow.md`
-7. `../README.md`
+5. `design-docs/google-drive-backup-restore.md`
+6. `../README.md`
 
 ## 현재 저장소 안의 관련 코드
 
+- `app/src/main/java/com/bladderdiary/app/core/AppGraph.kt`
 - `app/src/main/java/com/bladderdiary/app/data/local/`
+- `app/src/main/java/com/bladderdiary/app/data/migration/`
 - `app/src/main/java/com/bladderdiary/app/data/backup/`
 - `app/src/main/java/com/bladderdiary/app/data/drive/`
 - `app/src/main/java/com/bladderdiary/app/data/repository/VoidingRepositoryImpl.kt`
@@ -36,7 +37,7 @@
 
 ## 갱신 포인트
 
-- 동기화 재시도 기준이나 큐 모델이 바뀌면 `product-specs/sync-behavior.md`와 이 문서를 함께 갱신한다.
+- 1.0.x 이관 규칙이나 앱 시작 준비 흐름이 바뀌면 `design-docs/data-model-er.md`와 이 문서를 함께 갱신한다.
 - Google Drive 백업/복원 정책이 바뀌면 `design-docs/google-drive-backup-restore.md`와 이 문서를 함께 갱신한다.
 - smoke 실행 기준이 바뀌면 `testing/smoke-tests.md`와 `SMOKE_TEST.md`를 함께 갱신한다.
 - 테스트 전략이나 coverage 기준이 바뀌면 `testing/coverage.md`와 `TEST_COVERAGE.md`를 함께 갱신한다.
@@ -44,11 +45,12 @@
 
 ## Google Drive 백업 안정성 메모
 
-- Google Drive 백업은 최신 스냅샷 1개를 생성/업로드/다운로드하는 엔진이며, Supabase `sync_queue`에 백업 작업을 넣지 않는다.
-- 자동 백업은 `google_drive_backup_work` unique WorkManager 작업으로 예약하며 Supabase `voiding_sync_work`와 분리한다. 기록 추가, 수정, 삭제 후 약 30분 지연으로 다시 예약해 짧은 연속 변경을 하나의 백업으로 합친다.
+- Google Drive 백업은 최신 스냅샷 1개를 생성/업로드/다운로드하는 엔진이다.
+- 자동 백업은 `google_drive_backup_work` unique WorkManager 작업으로 예약한다. 기록 추가, 수정, 삭제 후 약 30분 지연으로 다시 예약해 짧은 연속 변경을 하나의 백업으로 합친다.
 - 복원은 먼저 백업 비밀번호 복호화와 payload validation을 끝낸 뒤 Room transaction 안에서 반영한다.
 - 병합 복원은 같은 `localId`에서 `updatedAtEpochMs`가 더 최신인 백업 기록만 반영하고, 더 최신인 로컬 기록은 유지한다. 방금 삭제한 기록처럼 로컬 tombstone이 백업 기록보다 최신이면 병합에서는 되살리지 않으므로, 백업 시점으로 되돌리는 복구 테스트에는 `백업으로 교체`를 사용한다.
-- 교체 복원은 현재 사용자 로컬 기록을 백업 스냅샷으로 바꾸며, 복원된 기록은 `SYNCED` 상태의 로컬 데이터로 취급한다.
+- 교체 복원은 기기의 로컬 기록을 백업 스냅샷으로 바꾼다.
+- 복원을 확정하면 기기에 저장된 백업 키와 백업 키 식별자를 복원한 백업의 값으로 바꾼다. 그래서 다음 자동 백업도 같은 백업 비밀번호로 풀린다.
 - 수동 `.bdbackup` 내보내기/가져오기는 Drive가 없거나 권한을 거부한 환경에서 같은 envelope와 같은 복원 정책을 사용하는 fallback이다.
 
 ## Google Play 시작 오류 진단 메모
@@ -66,10 +68,10 @@
 & "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" logcat -v time > bladder-diary-google-play-startup.log
 ```
 
-## 아침 첫 실행 Supabase 연결 복구
+## 앱 시작 준비와 1.0.x 이관
 
-- 앱은 Supabase 세션 갱신, E2EE 원격 상태 조회, 기록 다운로드에 연결·소켓·전체 요청 타임아웃을 명시한다.
-- 연결 실패나 소켓 타임아웃처럼 일시적인 전송 오류는 짧은 지연 후 한 번만 재시도한다. HTTP 인증·권한 오류는 네트워크 오류로 간주해 반복하지 않는다.
-- 동시에 여러 경로에서 만료된 액세스 토큰을 발견하면 세션 갱신을 직렬화하고, 대기 중 더 최신 세션이 저장됐으면 해당 세션을 재사용한다.
-- E2EE 원격 상태 조회 실패는 `미설정`이 아니라 `확인되지 않음`으로 유지한다. 클라우드 동기화가 켜진 사용자는 기존 비밀문구 설정 화면 대신 연결 확인 및 다시 시도 화면을 본다.
-- `SupabaseTransport`, `AuthSession`, `E2eeRemoteState` 진단 태그에는 작업 종류, 시도 횟수, 예외 타입, 네트워크 검증 여부와 전송 방식만 기록한다. access token, refresh token, 이메일, 비밀문구, 사용자 ID는 기록하지 않는다.
+- `AppGraph`는 백그라운드에서 DB를 먼저 열어 Room 8 → 9 마이그레이션을 실행한다. 마이그레이션은 남길 예전 계정 하나의 기록만 새 테이블로 옮기고, 고른 계정 식별자를 `legacy_migration` 테이블에 남긴다.
+- 남길 계정 고르기: 기록이 있는 계정이 하나면 그 계정, 여럿이면 세션에 남은 마지막 계정(후보에 없으면 가장 최근에 고친 계정), 기록이 없으면 세션 계정이다.
+- 이어서 `LegacyDataMigrator`가 PIN, 백업 설정, 백업 키, 기록 입력 기본값을 공통 키로 옮기고, 세션·E2EE 키·동기화 설정 같은 예전 저장소를 지운다. 다 끝난 뒤에만 `legacy_migration` 행을 지우므로, 중간에 실패하면 다음 실행 때 다시 시도한다. 각 이관 단계는 두 번 실행해도 결과가 같다.
+- 준비가 끝나기 전(`AppStartupState.Preparing`)에는 스플래시 화면을 유지하고 화면과 ViewModel을 만들지 않는다. PIN을 읽기 전에 이관이 끝나야 PIN 잠금을 건너뛰지 않기 때문이다. `BackupWorker`도 준비가 끝날 때까지 기다린다.
+- 준비에 실패하면 `BladderDiaryStartup` 태그로 진단 로그를 남기고 다시 실행하라는 화면을 보여 준다.

@@ -5,14 +5,12 @@
 
 ## 구성
 
-- `offline-sync-flow.md`
-  로컬 저장, 큐 적재, 백그라운드 동기화, 원격 병합 흐름
 - `google-drive-backup-restore.md`
   Google Drive `appDataFolder` 기반 암호화 백업/복원 설계
 - `security-and-lock-flow.md`
-  로그인, PIN, E2EE 흐름
+  앱 시작 준비, PIN 잠금, PIN 분실과 앱 데이터 초기화 흐름
 - `data-model-er.md`
-  로컬 Room과 원격 Supabase 테이블의 ER 다이어그램
+  로컬 Room 테이블 구조와 1.0.x(버전 8)에서 바뀐 점
 
 ## 함께 보는 문서
 

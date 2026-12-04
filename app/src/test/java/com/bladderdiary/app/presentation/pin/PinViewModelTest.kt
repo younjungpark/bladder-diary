@@ -1,12 +1,8 @@
 package com.bladderdiary.app.presentation.pin
 
 import com.bladderdiary.app.MainDispatcherRule
-import com.bladderdiary.app.domain.model.AuthRepository
-import com.bladderdiary.app.domain.model.AuthResult
 import com.bladderdiary.app.domain.model.LockRepository
 import com.bladderdiary.app.domain.model.LockState
-import com.bladderdiary.app.domain.model.SocialProvider
-import com.bladderdiary.app.domain.model.UserSession
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -22,11 +18,25 @@ class PinViewModelTest {
     val mainDispatcherRule = MainDispatcherRule()
 
     @Test
+    fun `저장된 PIN 상태를 읽기 전에는 잠금 상태를 알 수 없다고 표시한다`() = runTest {
+        val lockRepo = FakeLockRepository(
+            initial = LockState(isPinSet = true, isUnlocked = false)
+        )
+
+        val viewModel = PinViewModel(lockRepo, startTicker = false)
+        assertFalse(PinUiState().isLockStateLoaded)
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.isLockStateLoaded)
+        assertTrue(viewModel.uiState.value.isPinSet)
+    }
+
+    @Test
     fun `Setup 모드에서 확인 PIN 불일치면 에러`() = runTest {
         val lockRepo = FakeLockRepository(
             initial = LockState(isPinSet = false, isUnlocked = false)
         )
-        val viewModel = PinViewModel(FakeAuthRepository(), lockRepo, startTicker = false)
+        val viewModel = PinViewModel(lockRepo, startTicker = false)
 
         viewModel.onPinChange("1234")
         viewModel.onConfirmPinChange("5678")
@@ -41,7 +51,7 @@ class PinViewModelTest {
             initial = LockState(isPinSet = true, isUnlocked = false, failedAttempts = 0)
         )
         lockRepo.verifyResult = Result.success(false)
-        val viewModel = PinViewModel(FakeAuthRepository(), lockRepo, startTicker = false)
+        val viewModel = PinViewModel(lockRepo, startTicker = false)
 
         viewModel.onPinChange("0000")
         advanceUntilIdle()
@@ -59,7 +69,7 @@ class PinViewModelTest {
                 lockedUntilEpochMs = System.currentTimeMillis() + 20_000
             )
         )
-        val viewModel = PinViewModel(FakeAuthRepository(), lockRepo, startTicker = false)
+        val viewModel = PinViewModel(lockRepo, startTicker = false)
 
         viewModel.onPinChange("1234")
         assertTrue(viewModel.uiState.value.isLocked)
@@ -78,37 +88,7 @@ private class FakeLockRepository(initial: LockState) : LockRepository {
 
     override suspend fun verifyPin(pin: String): Result<Boolean> = verifyResult
 
-    override suspend fun resetForForgotPin(): Result<Unit> = Result.success(Unit)
-
     override suspend fun removePin(): Result<Unit> = Result.success(Unit)
 
     override fun clearRuntimeUnlock() = Unit
-}
-
-private class FakeAuthRepository : AuthRepository {
-    private val sessionState = MutableStateFlow<UserSession?>(UserSession("user-1", "a", "r"))
-    override val sessionFlow: Flow<UserSession?> = sessionState
-
-    override suspend fun signUp(
-        email: String,
-        password: String
-    ): Result<com.bladderdiary.app.domain.model.SignUpResult> =
-        Result.success(com.bladderdiary.app.domain.model.SignUpResult("user-1", false))
-
-    override suspend fun signIn(email: String, password: String): Result<AuthResult> =
-        Result.success(AuthResult("user-1"))
-
-    override suspend fun signInWithSocial(
-        provider: SocialProvider,
-        attemptId: String
-    ): Result<Unit> = Result.success(Unit)
-
-    override suspend fun handleOAuthCallback(callbackUrl: String): Result<AuthResult> =
-        Result.success(AuthResult("user-1"))
-    override suspend fun signOut() {
-        sessionState.value = null
-    }
-    override suspend fun getSession(): UserSession? = sessionState.value
-    override suspend fun refreshSession(staleAccessToken: String?): Result<UserSession> =
-        Result.success(sessionState.value!!)
 }

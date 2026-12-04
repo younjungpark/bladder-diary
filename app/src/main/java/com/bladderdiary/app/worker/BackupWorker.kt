@@ -10,7 +10,11 @@ import com.bladderdiary.app.data.backup.BackupNetworkException
 class BackupWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         logInfo("Automatic backup worker started")
-        val result = AppGraph.backupRepository.runAutomaticBackup()
+        val result = runCatching { AppGraph.awaitReady() }
+            .fold(
+                onSuccess = { AppGraph.backupRepository.runAutomaticBackup() },
+                onFailure = { error -> kotlin.Result.failure(error) }
+            )
         return result.fold(
             onSuccess = {
                 logInfo("Automatic backup worker finished successfully")

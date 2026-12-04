@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.bladderdiary.app.data.backup.BackupRestoreMode
+import com.bladderdiary.app.domain.model.AppDataResetRepository
 import com.bladderdiary.app.domain.model.BackupRepository
 import com.bladderdiary.app.domain.model.BackupRestorePreview
 import com.bladderdiary.app.domain.model.DEFAULT_URGENCY
@@ -40,12 +41,6 @@ data class MainUiState(
     val dailyVolumeMl: Int? = null,
     val events: List<VoidingEvent> = emptyList(),
     val defaultUrgency: Int = DEFAULT_URGENCY,
-    val pendingSyncCount: Int = 0,
-    val pendingSyncError: String? = null,
-    val isSyncing: Boolean = false,
-    val isCloudSyncEnabled: Boolean = false,
-    val hasCloudSyncChoice: Boolean = false,
-    val isCloudSyncChanging: Boolean = false,
     val isDriveBackupConnected: Boolean = false,
     val isAutoBackupEnabled: Boolean = false,
     val lastBackupSuccessEpochMs: Long? = null,
@@ -55,9 +50,9 @@ data class MainUiState(
     val pendingManualBackupContent: String? = null,
     val pendingRestorePreview: BackupRestorePreview? = null,
     val pendingBackupPasswordChangePreview: BackupRestorePreview? = null,
-    val shouldShowRestoreCloudUploadNotice: Boolean = false,
     val isAdding: Boolean = false,
     val isExportingPdf: Boolean = false,
+    val isResettingAppData: Boolean = false,
     val pendingPdfShareFile: VoidingPdfShareFile? = null,
     val confirmDeleteEventId: String? = null,
     val message: String? = null
@@ -72,7 +67,8 @@ class MainViewModel(
     private val updateVoidingEventUseCase: UpdateVoidingEventUseCase,
     private val voidingPdfExporter: VoidingPdfExporter,
     private val voidingRepository: VoidingRepository,
-    private val backupRepository: BackupRepository
+    private val backupRepository: BackupRepository,
+    private val appDataResetRepository: AppDataResetRepository
 ) : ViewModel() {
     private val selectedDate = MutableStateFlow(
         Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
@@ -82,20 +78,6 @@ class MainViewModel(
 
     init {
         viewModelScope.launch {
-            val syncStateFlow = combine(
-                voidingRepository.observePendingSyncCount(),
-                voidingRepository.observePendingSyncError(),
-                voidingRepository.observeSyncInProgress(),
-                voidingRepository.observeCloudSyncPreference()
-            ) { pending, pendingError, isSyncing, cloudSyncPreference ->
-                SyncUiSnapshot(
-                    pendingSyncCount = if (cloudSyncPreference.isEnabled) pending else 0,
-                    pendingSyncError = if (cloudSyncPreference.isEnabled) pendingError else null,
-                    isSyncing = isSyncing,
-                    isCloudSyncEnabled = cloudSyncPreference.isEnabled,
-                    hasCloudSyncChoice = cloudSyncPreference.hasUserChoice
-                )
-            }
             val dailySnapshotFlow = combine(
                 selectedDate,
                 selectedDate.flatMapLatest { date -> getDailyEventsUseCase(date) },
@@ -109,18 +91,10 @@ class MainViewModel(
             }
             combine(
                 dailySnapshotFlow,
-                syncStateFlow,
                 backupRepository.observeState(),
                 voidingRepository.observeDefaultUrgency()
-            ) { dailySnapshot, syncState, backupState, defaultUrgency ->
+            ) { dailySnapshot, backupState, defaultUrgency ->
                 val currentState = _uiState.value
-                val shouldShowRestoreCloudUploadNotice =
-                    currentState.shouldShowRestoreCloudUploadNotice &&
-                        (
-                            !syncState.isCloudSyncEnabled ||
-                                syncState.pendingSyncCount > 0 ||
-                                syncState.isSyncing
-                            )
                 MainUiState(
                     selectedDate = dailySnapshot.selectedDate,
                     events = dailySnapshot.events,
@@ -129,12 +103,6 @@ class MainViewModel(
                         .takeIf { it.isNotEmpty() }
                         ?.sum(),
                     defaultUrgency = defaultUrgency.coerceIn(1, 5),
-                    pendingSyncCount = syncState.pendingSyncCount,
-                    pendingSyncError = syncState.pendingSyncError,
-                    isSyncing = syncState.isSyncing,
-                    isCloudSyncEnabled = syncState.isCloudSyncEnabled,
-                    hasCloudSyncChoice = syncState.hasCloudSyncChoice,
-                    isCloudSyncChanging = currentState.isCloudSyncChanging,
                     isDriveBackupConnected = backupState.isDriveBackupConnected,
                     isAutoBackupEnabled = backupState.isAutoBackupEnabled,
                     lastBackupSuccessEpochMs = backupState.lastBackupSuccessEpochMs,
@@ -145,9 +113,9 @@ class MainViewModel(
                     pendingRestorePreview = currentState.pendingRestorePreview,
                     pendingBackupPasswordChangePreview = currentState
                         .pendingBackupPasswordChangePreview,
-                    shouldShowRestoreCloudUploadNotice = shouldShowRestoreCloudUploadNotice,
                     isAdding = currentState.isAdding,
                     isExportingPdf = currentState.isExportingPdf,
+                    isResettingAppData = currentState.isResettingAppData,
                     pendingPdfShareFile = currentState.pendingPdfShareFile,
                     confirmDeleteEventId = currentState.confirmDeleteEventId,
                     message = currentState.message
@@ -356,30 +324,24 @@ class MainViewModel(
         _uiState.update { it.copy(message = null) }
     }
 
-    fun setCloudSyncEnabled(isEnabled: Boolean) {
-        if (_uiState.value.isCloudSyncChanging) return
-
-        val shouldShowRestoreCloudUploadNotice =
-            _uiState.value.shouldShowRestoreCloudUploadNotice
+    /**
+     * 앱 데이터를 초기화한다. 성공하면 PIN과 최초 실행 안내도 지워지므로 안내부터 다시 시작한다.
+     */
+    fun resetAppData() {
+        if (_uiState.value.isResettingAppData) return
         viewModelScope.launch {
-            _uiState.update { it.copy(isCloudSyncChanging = true, message = null) }
-            val result = voidingRepository.setCloudSyncEnabled(isEnabled)
+            _uiState.update { it.copy(isResettingAppData = true, message = null) }
+            val result = appDataResetRepository.resetAppData()
             _uiState.update {
                 it.copy(
-                    isCloudSyncChanging = false,
+                    isResettingAppData = false,
+                    pendingManualBackupContent = null,
+                    pendingRestorePreview = null,
+                    pendingBackupPasswordChangePreview = null,
                     message = if (result.isSuccess) {
-                        if (isEnabled) {
-                            if (shouldShowRestoreCloudUploadNotice) {
-                                "클라우드 동기화를 켰습니다. " +
-                                    "복원 기록 암호화 업로드는 처음 한 번 오래 걸릴 수 있습니다."
-                            } else {
-                                "클라우드 동기화를 켰습니다."
-                            }
-                        } else {
-                            "클라우드 동기화를 껐습니다. 기존 클라우드 데이터는 삭제되지 않습니다."
-                        }
+                        "앱 데이터를 초기화했습니다."
                     } else {
-                        result.exceptionOrNull()?.message ?: "동기화 설정을 변경하지 못했습니다."
+                        result.exceptionOrNull()?.message ?: "앱 데이터를 초기화하지 못했습니다."
                     }
                 )
             }
@@ -584,14 +546,6 @@ class MainViewModel(
                     } else {
                         it.pendingRestorePreview
                     },
-                    shouldShowRestoreCloudUploadNotice = if (
-                        report != null &&
-                        report.restoredCount > 0
-                    ) {
-                        true
-                    } else {
-                        it.shouldShowRestoreCloudUploadNotice
-                    },
                     message = if (result.isSuccess) {
                         report?.toRestoreMessage()
                     } else {
@@ -618,7 +572,8 @@ class MainViewModel(
             updateVoidingEventUseCase: UpdateVoidingEventUseCase,
             voidingPdfExporter: VoidingPdfExporter,
             voidingRepository: VoidingRepository,
-            backupRepository: BackupRepository
+            backupRepository: BackupRepository,
+            appDataResetRepository: AppDataResetRepository
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T = MainViewModel(
@@ -629,7 +584,8 @@ class MainViewModel(
                 updateVoidingEventUseCase = updateVoidingEventUseCase,
                 voidingPdfExporter = voidingPdfExporter,
                 voidingRepository = voidingRepository,
-                backupRepository = backupRepository
+                backupRepository = backupRepository,
+                appDataResetRepository = appDataResetRepository
             ) as T
         }
     }
@@ -639,14 +595,6 @@ private data class DailyUiSnapshot(
     val selectedDate: kotlinx.datetime.LocalDate,
     val events: List<VoidingEvent>,
     val dailyCount: Int
-)
-
-private data class SyncUiSnapshot(
-    val pendingSyncCount: Int,
-    val pendingSyncError: String?,
-    val isSyncing: Boolean,
-    val isCloudSyncEnabled: Boolean,
-    val hasCloudSyncChoice: Boolean
 )
 
 private fun logBackupPreviewResult(source: String, result: Result<BackupRestorePreview>) {

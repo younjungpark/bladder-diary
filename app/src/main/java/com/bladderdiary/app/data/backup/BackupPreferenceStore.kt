@@ -1,6 +1,7 @@
 package com.bladderdiary.app.data.backup
 
 import android.content.Context
+import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -8,6 +9,8 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.bladderdiary.app.data.local.adoptLegacyUserKeys
+import com.bladderdiary.app.data.migration.LegacyUserSettings
 import com.bladderdiary.app.domain.model.BackupSettingsState
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -20,90 +23,92 @@ private val Context.backupPreferenceDataStore by preferencesDataStore(
 )
 
 interface BackupPreferenceDataSource {
-    fun observe(userId: String): Flow<BackupSettingsState>
+    fun observe(): Flow<BackupSettingsState>
 
-    suspend fun read(userId: String): BackupSettingsState
+    suspend fun read(): BackupSettingsState
 
-    suspend fun setAutoBackupEnabled(userId: String, isEnabled: Boolean)
+    suspend fun setAutoBackupEnabled(isEnabled: Boolean)
 
-    suspend fun markBackupSuccess(userId: String, completedAtEpochMs: Long)
+    suspend fun markBackupSuccess(completedAtEpochMs: Long)
 
-    suspend fun markBackupFailure(userId: String, failedAtEpochMs: Long, message: String?)
+    suspend fun markBackupFailure(failedAtEpochMs: Long, message: String?)
 
-    suspend fun clearUser(userId: String)
+    suspend fun clear()
 }
 
-class BackupPreferenceStore(private val context: Context) : BackupPreferenceDataSource {
-    override fun observe(userId: String): Flow<BackupSettingsState> =
-        context.backupPreferenceDataStore.data
-            .catch { exception ->
-                if (exception is IOException) {
-                    emit(emptyPreferences())
-                } else {
-                    throw exception
-                }
+class BackupPreferenceStore(private val dataStore: DataStore<Preferences>) :
+    BackupPreferenceDataSource,
+    LegacyUserSettings {
+    constructor(context: Context) : this(context.applicationContext.backupPreferenceDataStore)
+
+    override fun observe(): Flow<BackupSettingsState> = dataStore.data
+        .catch { exception ->
+            if (exception is IOException) {
+                emit(emptyPreferences())
+            } else {
+                throw exception
             }
-            .map { prefs -> prefs.toBackupSettingsState(userId) }
+        }
+        .map { prefs -> prefs.toBackupSettingsState() }
 
-    override suspend fun read(userId: String): BackupSettingsState =
-        context.backupPreferenceDataStore.data.first().toBackupSettingsState(userId)
+    override suspend fun read(): BackupSettingsState =
+        dataStore.data.first().toBackupSettingsState()
 
-    override suspend fun setAutoBackupEnabled(userId: String, isEnabled: Boolean) {
-        context.backupPreferenceDataStore.edit { prefs ->
-            prefs[autoEnabledKey(userId)] = isEnabled
+    override suspend fun setAutoBackupEnabled(isEnabled: Boolean) {
+        dataStore.edit { prefs -> prefs[autoEnabledKey] = isEnabled }
+    }
+
+    override suspend fun markBackupSuccess(completedAtEpochMs: Long) {
+        dataStore.edit { prefs ->
+            prefs[connectedKey] = true
+            prefs[lastSuccessKey] = completedAtEpochMs
+            prefs.remove(lastFailureKey)
+            prefs.remove(lastErrorKey)
         }
     }
 
-    override suspend fun markBackupSuccess(userId: String, completedAtEpochMs: Long) {
-        context.backupPreferenceDataStore.edit { prefs ->
-            prefs[connectedKey(userId)] = true
-            prefs[lastSuccessKey(userId)] = completedAtEpochMs
-            prefs.remove(lastFailureKey(userId))
-            prefs.remove(lastErrorKey(userId))
+    override suspend fun markBackupFailure(failedAtEpochMs: Long, message: String?) {
+        dataStore.edit { prefs ->
+            prefs[lastFailureKey] = failedAtEpochMs
+            prefs[lastErrorKey] = message?.take(MAX_ERROR_LENGTH).orEmpty()
         }
     }
 
-    override suspend fun markBackupFailure(
-        userId: String,
-        failedAtEpochMs: Long,
-        message: String?
-    ) {
-        context.backupPreferenceDataStore.edit { prefs ->
-            prefs[lastFailureKey(userId)] = failedAtEpochMs
-            prefs[lastErrorKey(userId)] = message?.take(MAX_ERROR_LENGTH).orEmpty()
-        }
+    override suspend fun clear() {
+        dataStore.edit { prefs -> prefs.clear() }
     }
 
-    override suspend fun clearUser(userId: String) {
-        context.backupPreferenceDataStore.edit { prefs ->
-            prefs.remove(connectedKey(userId))
-            prefs.remove(autoEnabledKey(userId))
-            prefs.remove(lastSuccessKey(userId))
-            prefs.remove(lastFailureKey(userId))
-            prefs.remove(lastErrorKey(userId))
-        }
+    /** 1.0.x에서 [legacyUserId] 계정에 저장한 백업 설정을 공통 키로 옮긴다. */
+    override suspend fun adoptLegacyUser(legacyUserId: String) {
+        dataStore.edit { prefs -> prefs.adoptLegacyUserKeys(KEY_NAMES, legacyUserId) }
     }
 
-    private fun Preferences.toBackupSettingsState(userId: String): BackupSettingsState =
-        BackupSettingsState(
-            isDriveBackupConnected = this[connectedKey(userId)] ?: false,
-            isAutoBackupEnabled = this[autoEnabledKey(userId)] ?: false,
-            lastBackupSuccessEpochMs = this[lastSuccessKey(userId)],
-            lastBackupFailureEpochMs = this[lastFailureKey(userId)],
-            lastBackupErrorMessage = this[lastErrorKey(userId)]?.takeIf { it.isNotBlank() }
-        )
-
-    private fun connectedKey(userId: String) = booleanPreferencesKey("drive_connected_$userId")
-
-    private fun autoEnabledKey(userId: String) = booleanPreferencesKey("auto_enabled_$userId")
-
-    private fun lastSuccessKey(userId: String) = longPreferencesKey("last_success_$userId")
-
-    private fun lastFailureKey(userId: String) = longPreferencesKey("last_failure_$userId")
-
-    private fun lastErrorKey(userId: String) = stringPreferencesKey("last_error_$userId")
+    private fun Preferences.toBackupSettingsState(): BackupSettingsState = BackupSettingsState(
+        isDriveBackupConnected = this[connectedKey] ?: false,
+        isAutoBackupEnabled = this[autoEnabledKey] ?: false,
+        lastBackupSuccessEpochMs = this[lastSuccessKey],
+        lastBackupFailureEpochMs = this[lastFailureKey],
+        lastBackupErrorMessage = this[lastErrorKey]?.takeIf { it.isNotBlank() }
+    )
 
     private companion object {
         private const val MAX_ERROR_LENGTH = 240
+        private const val DRIVE_CONNECTED = "drive_connected"
+        private const val AUTO_ENABLED = "auto_enabled"
+        private const val LAST_SUCCESS = "last_success"
+        private const val LAST_FAILURE = "last_failure"
+        private const val LAST_ERROR = "last_error"
+        private val KEY_NAMES = listOf(
+            DRIVE_CONNECTED,
+            AUTO_ENABLED,
+            LAST_SUCCESS,
+            LAST_FAILURE,
+            LAST_ERROR
+        )
+        private val connectedKey = booleanPreferencesKey(DRIVE_CONNECTED)
+        private val autoEnabledKey = booleanPreferencesKey(AUTO_ENABLED)
+        private val lastSuccessKey = longPreferencesKey(LAST_SUCCESS)
+        private val lastFailureKey = longPreferencesKey(LAST_FAILURE)
+        private val lastErrorKey = stringPreferencesKey(LAST_ERROR)
     }
 }

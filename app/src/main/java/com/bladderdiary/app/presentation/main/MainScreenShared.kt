@@ -17,24 +17,17 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CalendarMonth
-import androidx.compose.material.icons.filled.CloudDone
-import androidx.compose.material.icons.filled.CloudOff
-import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SettingsBackupRestore
-import androidx.compose.material.icons.filled.VpnKey
-import androidx.compose.material.icons.outlined.VpnKey
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -62,7 +55,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -140,30 +132,20 @@ private const val MIDNIGHT_REFRESH_BUFFER_MS = 1_000L
 @Composable
 internal fun MainTopBar(
     palette: HomePalette,
-    syncStatus: HomeSyncStatus?,
     backupStatus: HomeBackupStatus?,
-    currentAccountLabel: String?,
     isPinSet: Boolean,
-    isE2eeEnabled: Boolean,
-    isE2eeChecking: Boolean,
-    isCloudSyncEnabled: Boolean,
-    isCloudSyncChanging: Boolean,
     menuExpanded: Boolean,
-    onShowSyncStatus: () -> Unit,
     onShowBackupStatus: () -> Unit,
     onOpenMenu: () -> Unit,
     onDismissMenu: () -> Unit,
     onTogglePin: () -> Unit,
-    onOpenCloudDataNotice: () -> Unit,
-    onOpenCloudSyncSettings: () -> Unit,
-    onOpenE2eeSettings: () -> Unit,
+    onOpenPrivacyNotice: () -> Unit,
     onOpenPdfExport: () -> Unit,
     onOpenBackupRestore: () -> Unit,
     onExportDiagnosticLog: () -> Unit,
     isExportingPdf: Boolean,
-    isDeletingAccount: Boolean,
-    onOpenAccountDeletion: () -> Unit,
-    onSignOut: () -> Unit
+    isResettingAppData: Boolean,
+    onOpenAppDataReset: () -> Unit
 ) {
     Row(
         modifier = Modifier
@@ -216,38 +198,20 @@ internal fun MainTopBar(
                 )
             }
 
-            syncStatus?.let { status ->
-                StatusIconButton(
-                    palette = palette,
-                    icon = status.icon,
-                    contentDescription = status.label,
-                    tint = status.tint,
-                    onClick = onShowSyncStatus
-                )
-            }
-
             MainOverflowMenu(
                 palette = palette,
-                currentAccountLabel = currentAccountLabel,
                 isPinSet = isPinSet,
-                isE2eeEnabled = isE2eeEnabled,
-                isE2eeChecking = isE2eeChecking,
-                isCloudSyncEnabled = isCloudSyncEnabled,
-                isCloudSyncChanging = isCloudSyncChanging,
                 menuExpanded = menuExpanded,
                 onOpenMenu = onOpenMenu,
                 onDismissMenu = onDismissMenu,
                 onTogglePin = onTogglePin,
-                onOpenCloudDataNotice = onOpenCloudDataNotice,
-                onOpenCloudSyncSettings = onOpenCloudSyncSettings,
-                onOpenE2eeSettings = onOpenE2eeSettings,
+                onOpenPrivacyNotice = onOpenPrivacyNotice,
                 onOpenPdfExport = onOpenPdfExport,
                 onOpenBackupRestore = onOpenBackupRestore,
                 onExportDiagnosticLog = onExportDiagnosticLog,
                 isExportingPdf = isExportingPdf,
-                isDeletingAccount = isDeletingAccount,
-                onOpenAccountDeletion = onOpenAccountDeletion,
-                onSignOut = onSignOut
+                isResettingAppData = isResettingAppData,
+                onOpenAppDataReset = onOpenAppDataReset
             )
         }
     }
@@ -282,26 +246,18 @@ private fun StatusIconButton(
 @Composable
 private fun MainOverflowMenu(
     palette: HomePalette,
-    currentAccountLabel: String?,
     isPinSet: Boolean,
-    isE2eeEnabled: Boolean,
-    isE2eeChecking: Boolean,
-    isCloudSyncEnabled: Boolean,
-    isCloudSyncChanging: Boolean,
     menuExpanded: Boolean,
     onOpenMenu: () -> Unit,
     onDismissMenu: () -> Unit,
     onTogglePin: () -> Unit,
-    onOpenCloudDataNotice: () -> Unit,
-    onOpenCloudSyncSettings: () -> Unit,
-    onOpenE2eeSettings: () -> Unit,
+    onOpenPrivacyNotice: () -> Unit,
     onOpenPdfExport: () -> Unit,
     onOpenBackupRestore: () -> Unit,
     onExportDiagnosticLog: () -> Unit,
     isExportingPdf: Boolean,
-    isDeletingAccount: Boolean,
-    onOpenAccountDeletion: () -> Unit,
-    onSignOut: () -> Unit
+    isResettingAppData: Boolean,
+    onOpenAppDataReset: () -> Unit
 ) {
     Box {
         GlassIconButton(
@@ -315,73 +271,15 @@ private fun MainOverflowMenu(
             expanded = menuExpanded,
             onDismissRequest = onDismissMenu
         ) {
-            if (!currentAccountLabel.isNullOrBlank()) {
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            text = currentAccountLabel,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Default.Person,
-                            contentDescription = null
-                        )
-                    },
-                    enabled = false,
-                    onClick = {}
-                )
-                HorizontalDivider()
-            }
             DropdownMenuItem(
-                text = { Text("개인정보/클라우드 저장 안내") },
+                text = { Text("개인정보 안내") },
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.Default.Info,
                         contentDescription = null
                     )
                 },
-                onClick = onOpenCloudDataNotice
-            )
-            DropdownMenuItem(
-                text = {
-                    Text(
-                        when {
-                            isCloudSyncChanging -> "동기화 설정 변경 중"
-                            isCloudSyncEnabled -> "클라우드 동기화 끄기"
-                            else -> "클라우드 동기화 켜기"
-                        }
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = if (isCloudSyncEnabled) {
-                            Icons.Default.CloudDone
-                        } else {
-                            Icons.Default.CloudOff
-                        },
-                        contentDescription = null
-                    )
-                },
-                onClick = onOpenCloudSyncSettings,
-                enabled = !isCloudSyncChanging
-            )
-            DropdownMenuItem(
-                text = { Text(if (isE2eeEnabled) "기록 암호화 관리" else "기록 암호화 설정") },
-                leadingIcon = {
-                    Icon(
-                        imageVector = if (isE2eeEnabled) {
-                            Icons.Filled.VpnKey
-                        } else {
-                            Icons.Outlined.VpnKey
-                        },
-                        contentDescription = null
-                    )
-                },
-                onClick = onOpenE2eeSettings,
-                enabled = !isE2eeChecking
+                onClick = onOpenPrivacyNotice
             )
             DropdownMenuItem(
                 text = { Text(if (isExportingPdf) "PDF 생성 중" else "PDF 내보내기") },
@@ -426,25 +324,15 @@ private fun MainOverflowMenu(
             )
             HorizontalDivider()
             DropdownMenuItem(
-                text = { Text(if (isDeletingAccount) "회원탈퇴 처리 중" else "회원탈퇴") },
+                text = { Text(if (isResettingAppData) "앱 데이터 초기화 중" else "앱 데이터 초기화") },
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.Default.DeleteForever,
                         contentDescription = null
                     )
                 },
-                onClick = onOpenAccountDeletion,
-                enabled = !isDeletingAccount
-            )
-            DropdownMenuItem(
-                text = { Text("로그아웃") },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ExitToApp,
-                        contentDescription = null
-                    )
-                },
-                onClick = onSignOut
+                onClick = onOpenAppDataReset,
+                enabled = !isResettingAppData
             )
         }
     }
@@ -592,21 +480,6 @@ internal fun String.toUiErrorText(maxLen: Int = 120): String {
     return if (normalized.length <= maxLen) normalized else normalized.take(maxLen) + "..."
 }
 
-internal fun String.isLikelyOfflineSyncError(): Boolean {
-    val normalized = lowercase()
-    return OFFLINE_SYNC_ERROR_PATTERNS.any(normalized::contains)
-}
-
-private val OFFLINE_SYNC_ERROR_PATTERNS = listOf(
-    "unable to resolve host",
-    "failed to connect",
-    "network is unreachable",
-    "no address associated with hostname",
-    "no route to host",
-    "software caused connection abort",
-    "connection reset"
-)
-
 internal fun String.toVolumeMlOrNull(): Int? {
     if (isBlank()) return null
     return toIntOrNull()?.takeIf { it > 0 }
@@ -654,13 +527,6 @@ internal fun rememberHomePalette(): HomePalette = if (isSystemInDarkTheme()) {
     LightHomePalette
 }
 
-internal data class HomeSyncStatus(
-    val icon: ImageVector,
-    val label: String,
-    val message: String,
-    val tint: Color
-)
-
 internal data class HomeBackupStatus(
     val icon: ImageVector,
     val label: String,
@@ -669,74 +535,6 @@ internal data class HomeBackupStatus(
 )
 
 internal data class UrgencyTone(val container: Color, val content: Color, val border: Color)
-
-internal fun MainUiState.toHomeSyncStatus(palette: HomePalette): HomeSyncStatus? = when {
-    isCloudSyncChanging -> HomeSyncStatus(
-        icon = Icons.Default.CloudUpload,
-        label = "동기화 설정 변경 중",
-        message = "클라우드 동기화 설정을 변경하는 중입니다.",
-        tint = palette.syncPendingTint
-    )
-
-    !isCloudSyncEnabled -> null
-
-    shouldShowRestoreCloudUploadNotice && isSyncing -> HomeSyncStatus(
-        icon = Icons.Default.CloudUpload,
-        label = "복원 기록 동기화 중",
-        message = restoreCloudUploadStatusMessage(pendingSyncCount, isUploading = true),
-        tint = palette.syncPendingTint
-    )
-
-    isSyncing -> HomeSyncStatus(
-        icon = Icons.Default.CloudUpload,
-        label = "동기화 중",
-        message = "클라우드에 기록을 동기화하는 중입니다.",
-        tint = palette.syncPendingTint
-    )
-
-    pendingSyncError != null && pendingSyncCount > 0 -> HomeSyncStatus(
-        icon = Icons.Default.CloudOff,
-        label = "동기화 오류",
-        message = "동기화에 문제가 있어 ${pendingSyncCount}건을 기기에 안전하게 보관 중입니다.",
-        tint = palette.syncErrorTint
-    )
-
-    shouldShowRestoreCloudUploadNotice && pendingSyncCount > 0 -> HomeSyncStatus(
-        icon = Icons.Default.CloudUpload,
-        label = "복원 기록 업로드 대기",
-        message = restoreCloudUploadStatusMessage(pendingSyncCount, isUploading = false),
-        tint = palette.syncPendingTint
-    )
-
-    pendingSyncCount > 0 -> HomeSyncStatus(
-        icon = Icons.Default.CloudUpload,
-        label = "동기화 대기 ${pendingSyncCount}건",
-        message = "${pendingSyncCount}건의 기록이 동기화를 기다리고 있습니다.",
-        tint = palette.syncPendingTint
-    )
-
-    else -> HomeSyncStatus(
-        icon = Icons.Default.CloudDone,
-        label = "동기화 완료",
-        message = "클라우드 동기화가 완료되었습니다.",
-        tint = palette.primary
-    )
-}
-
-private fun restoreCloudUploadStatusMessage(pendingSyncCount: Int, isUploading: Boolean): String {
-    val actionText = if (isUploading) {
-        "업로드 중입니다"
-    } else {
-        "업로드할 예정입니다"
-    }
-    val countText = if (pendingSyncCount > 0) {
-        " ${pendingSyncCount}건을"
-    } else {
-        "을"
-    }
-    return "Google Drive 또는 백업 파일에서 복원한 기록$countText " +
-        "클라우드용으로 암호화해 $actionText. 처음 한 번 오래 걸릴 수 있습니다."
-}
 
 internal fun MainUiState.toHomeBackupStatus(palette: HomePalette): HomeBackupStatus? = when {
     isBackupRunning -> HomeBackupStatus(

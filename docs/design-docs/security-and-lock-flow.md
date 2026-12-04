@@ -2,45 +2,37 @@
 
 ## 목적
 
-이 문서는 로그인, PIN 잠금, 클라우드 기록 E2EE 비밀문구 흐름을 설명한다.
+이 문서는 앱 시작 준비, PIN 잠금, PIN 분실과 앱 데이터 초기화 흐름을 설명한다. 1.1.0부터 로그인과 클라우드 E2EE는 없다(`../adr/0001-계정과-서버-없는-로컬-전용-앱.md`).
 
 ## 핵심 구성요소
 
-- `data/remote/SessionStore.kt`
-- `data/remote/PinStore.kt`
-- `data/repository/AuthRepositoryImpl.kt`
+- `core/AppStartupState.kt`, `core/AppGraph.kt`
+- `data/local/PinStore.kt`
 - `data/repository/LockRepositoryImpl.kt`
-- `data/repository/E2eeRepositoryImpl.kt`
+- `data/repository/AppDataResetRepositoryImpl.kt`
 - `data/security/PinCrypto.kt`
-- `data/security/MemoCrypto.kt`
-- `presentation/auth/`
+- `presentation/navigation/AppNavGraph.kt`
 - `presentation/pin/`
-- `presentation/e2ee/`
 
 ## 기본 흐름
 
-1. 사용자는 Supabase Auth를 통해 Google, Kakao 또는 확인된 이메일/비밀번호로 로그인한다.
-2. 활성 세션 정보가 로컬에 저장된다.
-3. 로그아웃 후에는 원하는 Google, Kakao 또는 이메일 계정으로 바로 로그인할 수 있다.
-4. PIN이 설정되어 있으면 앱 잠금 해제에 로컬 PIN 검증이 필요하다.
-5. 클라우드 기록 E2EE가 켜져 있으면 정확한 배뇨 시각, 배뇨량, 절박감, 요실금 여부, 야간뇨 여부, 메모는 업로드 전에 하나의 기록 본문 페이로드로 암호화되고, 읽을 때 로컬에서 복호화된다.
+1. 앱을 켜면 `AppGraph`가 백그라운드에서 DB를 열고 1.0.x 데이터 이관을 마친다. 그동안 스플래시 화면이 유지된다.
+2. 준비가 끝나면(`AppStartupState.Ready`) 화면과 ViewModel을 만든다. 준비에 실패하면 다시 실행하라는 화면을 보여 준다.
+3. 처음 실행 안내를 확인하지 않았으면 PIN 잠금보다 먼저 안내를 보여 준다. 저장된 PIN 상태를 읽기 전에는 화면을 그리지 않는다.
+4. PIN이 설정되어 있으면 앱을 새로 시작할 때마다 잠긴 상태로 시작하고, 로컬 PIN 검증으로 잠금을 푼다. 5회 틀리면 30초 동안 입력을 막는다.
+5. 잠금을 푼 뒤, 1.0.x에서 업데이트한 사용자에게는 새 백업을 만들라는 안내를 1회 보여 준다.
+6. PIN을 잊은 사용자는 잠금 화면의 `PIN 분실`에서 확인 후 앱 데이터를 초기화한다.
 
 ## 설계 메모
 
-- OAuth 설정 기준은 `../product-specs/oauth-configuration.md`를 따른다.
-- 이메일 확인과 비밀번호 복구는 OAuth와 같은 앱 callback을 사용하되 callback type을 구분한다.
-- recovery session은 새 비밀번호 저장 전까지 일반 세션으로 승격하지 않는다.
-- 확인된 동일 이메일의 identity 자동 연결은 Supabase 정책에 맡기며 앱은 manual linking을 제공하지 않는다.
-- PIN은 로컬 잠금 기능이며, 원격 인증 정보와 별개다.
-- 클라우드 동기화는 E2EE 설정 또는 잠금 해제 후에만 켤 수 있으며 사용자가 직접 비밀문구를 관리한다.
-- 원격 E2EE 상태 조회가 네트워크 오류로 실패한 경우에는 `미설정`으로 추정하지 않는다. 상태를 `확인되지 않음`으로 유지하고 사용자가 다시 조회할 수 있게 한다.
-- 이미 확인된 E2EE 상태와 로컬 잠금 해제 키는 후속 동기화의 일시적인 네트워크 실패만으로 초기화하지 않는다.
-- Supabase에는 날짜, 계정/기록 식별자, 삭제/동기화 메타데이터가 남을 수 있다.
-- 비밀문구나 서명 정보는 저장소에 커밋하지 않는다.
+- 계정이 없어서 PIN만 따로 재설정할 수 없다. PIN만 지우면 누구나 잠금을 풀 수 있으므로 PIN 분실은 앱 데이터 초기화로만 처리한다. 백업이 있으면 초기화 후 백업 비밀번호로 복원한다.
+- 앱 데이터 초기화 순서: 백업 작업 취소 → Drive 권한 해제(실패해도 계속) → DB 전체 삭제 → PIN, 백업 키(v1 복원용 예전 백업 키 식별자는 남김), 백업 설정, 기록 입력 기본값, 안내 상태 삭제 → 실행 중 잠금 해제 상태 초기화.
+- 이관 전에 화면을 만들지 않는 이유: 계정별 PIN 키가 공통 키로 옮겨지기 전에 PIN을 읽으면 "PIN 없음"으로 보여 잠금을 건너뛸 수 있다.
+- 비밀번호나 서명 정보는 저장소에 커밋하지 않는다.
 
 ## 검증 포인트
 
-- 로그아웃 후 각 로그인 방식으로 다른 계정에 정상 진입할 수 있는지
+- 1.0.8에서 PIN을 켠 채 업데이트하면 첫 화면이 PIN 잠금인지
 - PIN 오입력 잠금과 해제 흐름이 정상인지
-- E2EE 활성화 후 기존 평문 클라우드 기록 재업로드와 복호화가 정상인지
-- E2EE 원격 상태 조회 실패가 새 비밀문구 설정 화면으로 잘못 이어지지 않는지
+- PIN 분실 → 취소하면 잠금 화면에 머무르고, 확인하면 기록과 PIN이 지워져 메인 화면으로 가는지
+- 메뉴의 앱 데이터 초기화 후 Drive 백업이 남아 있고, 다시 백업할 때 Google 권한을 새로 요청하는지

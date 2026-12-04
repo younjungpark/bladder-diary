@@ -8,18 +8,20 @@
 
 ## 현재 테스트가 다루는 영역
 
-- `data/remote/`
-  provider 해석과 세션 주변 로직
 - `data/repository/`
-  인증 세션, PIN 저장소 동작
+  PIN 잠금 동작, 기본 절박감 계산
+- `data/local/`
+  1.0.x 이관 때 남길 계정 고르기
+- `data/migration/`
+  계정별 설정 키를 공통 키로 옮기기(실제 DataStore 파일 사용), 이관 순서와 재시도
 - `data/security/`
   암호화 유틸
 - `data/backup/`
-  백업 envelope 암호화, 민감정보 평문 노출 방지, Drive client fake 기반 업로드/복원, 병합/교체 planner
+  백업 v2 envelope 암호화, v1 백업 복원(독립 구현한 v1 fixture), 민감정보 평문 노출 방지, Drive client fake 기반 업로드/복원, 병합/교체 planner
 - `export/`
   PDF 보고서 생성
 - `presentation/`
-  Auth, PIN, E2EE, Main 화면 ViewModel과 시간 상태 계산, Google Drive 백업 상태 아이콘과 메시지
+  PIN, Main 화면 ViewModel(앱 데이터 초기화 포함)과 시간 상태 계산, Google Drive 백업 상태 아이콘과 메시지
 
 ## 테스트 추가 기준
 
@@ -30,8 +32,14 @@
 - Google Drive 권한, 자동 백업 토글, 수동 백업 파일 UX가 바뀌면 ViewModel 테스트와 수동 smoke를 함께 갱신한다.
 - UI 세부 배치만 바뀌고 로직 변화가 없으면 수동 smoke와 스크린샷 확인으로 충분할 수 있다.
 
+## 기기 테스트(androidTest)
+
+- `data/local/LegacyAccountMigrationTest`: Room 8 → 9 마이그레이션을 실제 SQLite로 확인한다(계정 하나, 여럿+세션, 여럿+세션 없음, 기록 없음).
+- `presentation/main/`, `export/`: Compose 화면과 PDF 생성
+
 ## 기본 명령
 
 ```powershell
 .\gradlew.bat :app:testDebugUnitTest
+.\gradlew.bat :app:connectedDebugAndroidTest
 ```

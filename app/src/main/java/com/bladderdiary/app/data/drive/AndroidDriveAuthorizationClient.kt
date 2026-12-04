@@ -6,6 +6,7 @@ import android.util.Log
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.AuthorizationResult
 import com.google.android.gms.auth.api.identity.Identity
+import com.google.android.gms.auth.api.identity.RevokeAccessRequest
 import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.Scope
 import com.google.android.gms.tasks.Task
@@ -34,6 +35,32 @@ class AndroidDriveAuthorizationClient(
         onSuccess = ::toDriveAuthorizationResult,
         onFailure = { error -> error.toDriveAuthorizationFailure() }
     )
+
+    /**
+     * 이 앱에 준 Drive 권한을 해제한다.
+     *
+     * 해제 요청에는 Google 계정이 필요하다. 이미 권한이 있으면 화면 없이 권한을 다시 확인해 계정을 얻는다.
+     * 권한이 없거나 계정을 얻지 못하면 해제할 것이 없으므로 그대로 끝낸다.
+     */
+    @Suppress("DEPRECATION")
+    override suspend fun revokeDriveAccess(): Result<Unit> = runCatching {
+        val authorization = authorizationClient.authorize(appDataAuthorizationRequest()).awaitTask()
+        if (authorization.hasResolution()) {
+            logInfo("Drive access revoke skipped: no granted access")
+            return@runCatching
+        }
+        val account = authorization.toGoogleSignInAccount()?.account
+        if (account == null) {
+            logInfo("Drive access revoke skipped: account unavailable")
+            return@runCatching
+        }
+        val request = RevokeAccessRequest.builder()
+            .setAccount(account)
+            .setScopes(listOf(Scope(DRIVE_APP_DATA_SCOPE)))
+            .build()
+        authorizationClient.revokeAccess(request).awaitTask()
+        logInfo("Drive access revoked")
+    }.onFailure { error -> logDebug("Drive access revoke failed", error) }
 
     override fun parseAuthorizationResult(data: Intent?): DriveAuthorizationResult {
         if (data == null) return DriveAuthorizationResult.Denied

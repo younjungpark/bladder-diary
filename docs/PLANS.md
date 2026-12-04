@@ -32,7 +32,7 @@
 ## 언제 계획을 만들까
 
 - 변경 범위가 여러 파일 또는 여러 계층에 걸칠 때
-- 동기화, 보안, 데이터 모델, 사용자 흐름이 함께 바뀔 때
+- 백업, 보안, 데이터 모델, 사용자 흐름이 함께 바뀔 때
 - 테스트, 문서, 운영성 갱신이 함께 필요한 작업일 때
 - 작업이 하루 이상 이어질 가능성이 있을 때
 
@@ -66,5 +66,7 @@
 
 ## 현재 활성 계획
 
-- `exec-plans/active/bla-19-email-auth.md`
-  이메일 인증 정식 지원과 Supabase 운영 설정 후속 작업을 추적한다.
+- `exec-plans/active/vc-36-supabase-removal.md`
+  Supabase 연동을 제거하고 계정 없는 로컬 전용 앱으로 바꾸는 작업을 추적한다.
+- `exec-plans/active/vc-36-supabase-removal-external-cleanup.md`
+  1.1.0 배포 후 Play Console, Google Cloud, Kakao, Supabase 콘솔을 정리하는 런북이다.

@@ -1,133 +1,145 @@
 package com.bladderdiary.app.data.backup
 
 import android.content.Context
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.bladderdiary.app.data.migration.LegacyUserSettings
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import java.io.IOException
-import java.security.KeyStore
-import java.util.Base64
-import javax.crypto.Cipher
-import javax.crypto.KeyGenerator
-import javax.crypto.SecretKey
-import javax.crypto.spec.GCMParameterSpec
 
 private val Context.backupDekStoreDataStore by preferencesDataStore(
     name = "backup_dek_store"
 )
 
-class AndroidBackupDekStore(private val context: Context) : BackupDekStore {
-    private val keyStore: KeyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply {
-        load(null)
-    }
-    private val base64Encoder = Base64.getUrlEncoder().withoutPadding()
-    private val base64Decoder = Base64.getUrlDecoder()
+class AndroidBackupDekStore(
+    private val dataStore: DataStore<Preferences>,
+    private val keyWrapper: BackupLocalKeyWrapper
+) : BackupDekStore,
+    LegacyUserSettings {
+    constructor(context: Context) : this(
+        dataStore = context.applicationContext.backupDekStoreDataStore,
+        keyWrapper = AndroidKeystoreBackupKeyWrapper()
+    )
 
-    override suspend fun save(userId: String, storedBackupDek: StoredBackupDek) {
-        val cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey(userId))
-        val locallyWrappedDek = buildString {
-            append(base64Encoder.encodeToString(cipher.iv))
-            append(DELIMITER)
-            append(base64Encoder.encodeToString(cipher.doFinal(storedBackupDek.dekBytes)))
-        }
-        context.backupDekStoreDataStore.edit { prefs ->
-            prefs[localWrappedDekKey(userId)] = locallyWrappedDek
-            prefs[passwordEnvelopeKey(userId)] = BackupJson.encodeToString(
+    override suspend fun save(storedBackupDek: StoredBackupDek) {
+        val locallyWrappedDek = keyWrapper.wrap(KEY_ALIAS, storedBackupDek.dekBytes)
+        dataStore.edit { prefs ->
+            prefs[localWrappedDekKey] = locallyWrappedDek
+            prefs[passwordEnvelopeKey] = BackupJson.encodeToString(
                 storedBackupDek.passwordEnvelope
             )
+            prefs[backupKeyIdKey] = storedBackupDek.backupKeyId
         }
     }
 
-    override suspend fun load(userId: String): StoredBackupDek? {
-        val snapshot = context.backupDekStoreDataStore.data
-            .catch { exception ->
-                if (exception is IOException) {
-                    emit(emptyPreferences())
-                } else {
-                    throw exception
-                }
-            }
-            .map { prefs ->
-                prefs[localWrappedDekKey(userId)] to prefs[passwordEnvelopeKey(userId)]
-            }
-            .first()
-        val locallyWrappedDek = snapshot.first ?: return null
-        val passwordEnvelopeJson = snapshot.second ?: return null
-
+    override suspend fun load(): StoredBackupDek? {
+        val prefs = readPreferences()
+        val locallyWrappedDek = prefs[localWrappedDekKey] ?: return null
+        val passwordEnvelopeJson = prefs[passwordEnvelopeKey] ?: return null
+        val backupKeyId = prefs[backupKeyIdKey] ?: return null
         return runCatching {
-            val parts = locallyWrappedDek.split(DELIMITER, limit = 2)
-            require(parts.size == 2) { "로컬 백업 키 형식이 올바르지 않습니다." }
-            val cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION)
-            cipher.init(
-                Cipher.DECRYPT_MODE,
-                getOrCreateSecretKey(userId),
-                GCMParameterSpec(GCM_TAG_LENGTH_BITS, base64Decoder.decode(parts[0]))
-            )
             StoredBackupDek(
-                dekBytes = cipher.doFinal(base64Decoder.decode(parts[1])),
-                passwordEnvelope = BackupJson.decodeFromString(passwordEnvelopeJson)
+                dekBytes = keyWrapper.unwrap(KEY_ALIAS, locallyWrappedDek),
+                passwordEnvelope = BackupJson.decodeFromString(passwordEnvelopeJson),
+                backupKeyId = backupKeyId
             )
         }.getOrElse {
-            clear(userId)
+            clearStoredKey()
             null
         }
     }
 
-    override suspend fun clear(userId: String) {
-        context.backupDekStoreDataStore.edit { prefs ->
-            prefs.remove(localWrappedDekKey(userId))
-            prefs.remove(passwordEnvelopeKey(userId))
-        }
-        if (keyStore.containsAlias(keyAlias(userId))) {
-            keyStore.deleteEntry(keyAlias(userId))
-        }
+    override suspend fun loadLegacyBackupKeyId(): String? = readPreferences()[legacyBackupKeyIdKey]
+
+    override suspend fun saveLegacyBackupKeyId(backupKeyId: String) {
+        dataStore.edit { prefs -> prefs[legacyBackupKeyIdKey] = backupKeyId }
     }
 
-    private fun getOrCreateSecretKey(userId: String): SecretKey {
-        val existingKey = keyStore.getKey(keyAlias(userId), null) as? SecretKey
-        if (existingKey != null) {
-            return existingKey
-        }
-
-        val keyGenerator = KeyGenerator.getInstance(
-            KeyProperties.KEY_ALGORITHM_AES,
-            ANDROID_KEYSTORE
-        )
-        val spec = KeyGenParameterSpec.Builder(
-            keyAlias(userId),
-            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
-        )
-            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-            .setRandomizedEncryptionRequired(true)
-            .build()
-        keyGenerator.init(spec)
-        return keyGenerator.generateKey()
+    override suspend fun clear() {
+        dataStore.edit { prefs -> prefs.clear() }
+        keyWrapper.delete(KEY_ALIAS)
     }
 
-    private fun keyAlias(userId: String): String = "bladder_diary_backup_dek_$userId"
+    /**
+     * 1.0.x에서 [legacyUserId] 계정에 저장한 백업 키를 공통 키로 옮긴다.
+     *
+     * 예전 백업 키는 계정 식별자를 AAD로 묶어 래핑했으므로, 백업 키 식별자는 그 계정 식별자를 쓴다.
+     * 백업 키가 없어도 v1 백업을 풀 수 있게 예전 계정 식별자는 따로 남긴다.
+     * 다른 계정의 백업 키는 모두 지운다.
+     */
+    override suspend fun adoptLegacyUser(legacyUserId: String) {
+        val prefs = readPreferences()
+        val legacyWrappedDek = prefs[legacyWrappedDekKey(legacyUserId)]
+        val legacyPasswordEnvelope = prefs[legacyPasswordEnvelopeKey(legacyUserId)]
+        val adoptedKey = if (legacyWrappedDek != null && legacyPasswordEnvelope != null) {
+            runCatching {
+                StoredBackupDek(
+                    dekBytes = keyWrapper.unwrap(legacyKeyAlias(legacyUserId), legacyWrappedDek),
+                    passwordEnvelope = BackupJson.decodeFromString(legacyPasswordEnvelope),
+                    backupKeyId = legacyUserId
+                )
+            }.getOrNull()
+        } else {
+            null
+        }
+        if (adoptedKey != null) {
+            save(adoptedKey)
+        }
+        dataStore.edit { editable ->
+            editable[legacyBackupKeyIdKey] = legacyUserId
+            editable.asMap().keys
+                .filter { key ->
+                    key.name.startsWith("${LOCAL_WRAPPED_DEK}_") ||
+                        key.name.startsWith("${PASSWORD_ENVELOPE}_")
+                }
+                .forEach { key -> editable.remove(key) }
+        }
+        keyWrapper.aliases()
+            .filter { alias -> alias.startsWith("${KEY_ALIAS}_") }
+            .forEach(keyWrapper::delete)
+    }
 
-    private fun localWrappedDekKey(userId: String) = stringPreferencesKey(
-        "backup_local_wrapped_dek_$userId"
-    )
+    private suspend fun clearStoredKey() {
+        dataStore.edit { prefs ->
+            prefs.remove(localWrappedDekKey)
+            prefs.remove(passwordEnvelopeKey)
+            prefs.remove(backupKeyIdKey)
+        }
+        keyWrapper.delete(KEY_ALIAS)
+    }
 
-    private fun passwordEnvelopeKey(userId: String) = stringPreferencesKey(
-        "backup_password_envelope_$userId"
-    )
+    private suspend fun readPreferences(): Preferences = dataStore.data
+        .catch { exception ->
+            if (exception is IOException) {
+                emit(emptyPreferences())
+            } else {
+                throw exception
+            }
+        }
+        .first()
+
+    private fun legacyKeyAlias(userId: String): String = "${KEY_ALIAS}_$userId"
+
+    private fun legacyWrappedDekKey(userId: String) =
+        stringPreferencesKey("${LOCAL_WRAPPED_DEK}_$userId")
+
+    private fun legacyPasswordEnvelopeKey(userId: String) =
+        stringPreferencesKey("${PASSWORD_ENVELOPE}_$userId")
 
     private companion object {
-        private const val ANDROID_KEYSTORE = "AndroidKeyStore"
-        private const val AES_GCM_TRANSFORMATION = "AES/GCM/NoPadding"
-        private const val GCM_TAG_LENGTH_BITS = 128
-        private const val DELIMITER = "."
+        private const val KEY_ALIAS = "bladder_diary_backup_dek"
+        private const val LOCAL_WRAPPED_DEK = "backup_local_wrapped_dek"
+        private const val PASSWORD_ENVELOPE = "backup_password_envelope"
+        private val localWrappedDekKey = stringPreferencesKey(LOCAL_WRAPPED_DEK)
+        private val passwordEnvelopeKey = stringPreferencesKey(PASSWORD_ENVELOPE)
+        private val backupKeyIdKey = stringPreferencesKey("backup_key_id")
+        private val legacyBackupKeyIdKey = stringPreferencesKey("legacy_backup_key_id")
     }
 }

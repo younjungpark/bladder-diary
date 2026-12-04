@@ -17,8 +17,6 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import com.bladderdiary.app.domain.model.CloudSyncPreference
-import com.bladderdiary.app.domain.model.SyncReport
 import com.bladderdiary.app.domain.model.VoidingEvent
 import com.bladderdiary.app.domain.model.VoidingRepository
 import com.bladderdiary.app.domain.usecase.GetMonthlyCountsUseCase
@@ -97,7 +95,6 @@ class MainScreenImprovementsTest {
                     isNocturia = false,
                     volumeText = volumeText,
                     memoText = "",
-                    isE2eeChecking = false,
                     onUrgencyChange = {},
                     onPickTime = {},
                     onIncontinenceChange = {},
@@ -244,25 +241,7 @@ private class FakeCalendarVoidingRepository : VoidingRepository {
         )
     )
 
-    override fun observePendingSyncCount(): Flow<Int> = flowOf(0)
-
-    override fun observePendingSyncError(): Flow<String?> = flowOf(null)
-
-    override fun observeSyncInProgress(): Flow<Boolean> = flowOf(false)
-
-    override fun observeCloudSyncPreference(): Flow<CloudSyncPreference> =
-        flowOf(CloudSyncPreference(isEnabled = false, hasUserChoice = true))
-
     override fun observeDefaultUrgency(): Flow<Int> = flowOf(3)
 
     override suspend fun delete(localId: String): Result<Unit> = Result.success(Unit)
-
-    override suspend fun fetchAndSyncAll(): Result<Unit> = Result.success(Unit)
-
-    override suspend fun syncPending(): Result<SyncReport> = Result.success(SyncReport(0, 0))
-
-    override suspend fun requeueAllForUpload(): Result<Unit> = Result.success(Unit)
-
-    override suspend fun setCloudSyncEnabled(isEnabled: Boolean): Result<Unit> =
-        Result.success(Unit)
 }
