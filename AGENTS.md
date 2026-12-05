@@ -47,3 +47,17 @@
 - 구현 동작이 바뀌면 코드와 테스트만 바꾸지 말고 `README.md`나 관련 정책 문서도 함께 갱신한다.
 - 작업 시작 시 저장소 외부 경로를 읽기 진입점으로 삼지 않는다.
 - 커밋 메시지는 제목과 본문을 모두 한글로 작성한다.
+
+## Agent skills
+
+### Issue tracker
+
+이슈는 Linear VibeCoding 팀(`VC`)에서 `BladderDiary` 라벨로 관리한다. GitHub Issues는 쓰지 않는다. `docs/agents/issue-tracker.md`를 본다.
+
+### Triage labels
+
+표준 라벨 `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`을 쓰고, `wontfix`는 `Canceled` 상태로 대신한다. `docs/agents/triage-labels.md`를 본다.
+
+### Domain docs
+
+single-context 구조다(루트 `GLOSSARY.md`와 `docs/adr/`). `docs/agents/domain.md`를 본다.
